@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
+import { createHash } from "node:crypto";
 import type { Request } from "express";
 import { conflict } from "../errors/app-error";
 import { RateLimitService } from "./rate-limit.service";
@@ -40,7 +41,20 @@ export class RateLimitGuard implements CanActivate {
     const req = context
       .switchToHttp()
       .getRequest<Request & { user?: { userId?: string } }>();
-    const identity = req.user?.userId ?? req.ip ?? "anon";
+    // Для логина/регистрации до аутентификации учитываем также нормализованный
+    // логин из тела: иначе все пользователи за одним NAT/IP (офис, мобильный
+    // оператор) делят один счётчик. IP остаётся как жёсткий верхний предел.
+    const loginScoped = rule.name.startsWith("auth.");
+    const rawLogin =
+      loginScoped && typeof req.body === "object" && req.body
+        ? ((req.body as Record<string, unknown>).email ??
+          (req.body as Record<string, unknown>).phone)
+        : undefined;
+    const loginTag =
+      typeof rawLogin === "string" && rawLogin.trim()
+        ? `:${createHash("sha256").update(rawLogin.trim().toLowerCase()).digest("hex").slice(0, 16)}`
+        : "";
+    const identity = `${req.user?.userId ?? req.ip ?? "anon"}${loginTag}`;
     const result = await this.rateLimit.hit(
       `${rule.name}:${identity}`,
       rule.limit,

@@ -21,6 +21,11 @@ export const REDIS_CLIENT = 'REDIS_CLIENT';
           lazyConnect: true,
           maxRetriesPerRequest: 1,
           enableReadyCheck: false,
+          // Без этого при недоступном Redis команды «висят» в offline-очереди
+          // вместо быстрой ошибки — фолбэк (rate-limit в памяти) не срабатывает.
+          connectTimeout: 1500,
+          enableOfflineQueue: false,
+          retryStrategy: (times) => (times > 3 ? null : Math.min(times * 500, 2000)),
         });
       },
     },
