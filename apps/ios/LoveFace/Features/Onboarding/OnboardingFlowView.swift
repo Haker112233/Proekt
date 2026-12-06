@@ -101,8 +101,8 @@ private struct ServerSection: View {
         guard apply() else { return }
         busy = true; status = nil
         do {
-            struct Health: Decodable { let status: String }
-            let h: Health = try await APIClient.shared.getPublic("/health")
+            struct ServerHealth: Decodable { let status: String }
+            let h: ServerHealth = try await APIClient.shared.getPublic("/health")
             status = "Сервер отвечает: \(h.status)"; ok = true
         } catch {
             status = (error as? LocalizedError)?.errorDescription ?? "Сервер не отвечает"
@@ -115,8 +115,8 @@ private struct ServerSection: View {
         guard apply() else { return }
         busy = true; status = "Подключаюсь…"
         do {
-            struct Result: Decodable { let tokens: TokenPair }
-            let r: Result = try await APIClient.shared.postPublic(
+            struct DemoLoginResult: Decodable { let tokens: TokenPair }
+            let r: DemoLoginResult = try await APIClient.shared.postPublic(
                 "/auth/login/email",
                 body: [ "email": "demo@loveface.test", "password": "DemoPass123!" ])
             TokenStore.shared.save(access: r.tokens.accessToken, refresh: r.tokens.refreshToken)

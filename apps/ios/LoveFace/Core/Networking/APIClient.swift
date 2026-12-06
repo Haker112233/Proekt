@@ -204,7 +204,6 @@ final class APIClient {
 
     private func buildURL(path: String, query: [String: String]) throws -> URL {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1" + path), resolvingAgainstBaseURL: false)
-        comps?.path = comps?.path.replacingOccurrences(of: "//", with: "/")
         if !query.isEmpty {
             comps?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
