@@ -120,6 +120,27 @@ struct ProfileView: View {
                     }
                 }
 
+                if AdminSettings.isOwner(profile.phone) {
+                    NavigationLink {
+                        OwnerPageView()
+                    } label: {
+                        HStack(spacing: Theme.Spacing.sm) {
+                            Image(systemName: "crown.fill").foregroundStyle(Theme.Color.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Ваша публичная страница").font(Theme.Font.bodyStrong)
+                                Text("Посты, подписчики, ссылка на анкету").font(Theme.Font.caption2)
+                                    .foregroundStyle(Theme.Color.textSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.Color.textSecondary)
+                        }
+                        .foregroundStyle(Theme.Color.textPrimary)
+                    }
+                    .cardStyle()
+                }
+
                 visibleToggle(profile)
             }
             .padding(Theme.Spacing.md)

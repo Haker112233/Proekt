@@ -59,6 +59,7 @@ final class LocalStore {
         guard var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         if json["searchRadiusKm"] == nil { json["searchRadiusKm"] = 50 }
         if json["searchOnlyMyCity"] == nil { json["searchOnlyMyCity"] = false }
+        if json["hasPublicPage"] == nil { json["hasPublicPage"] = false }
         guard let patched = try? JSONSerialization.data(withJSONObject: json) else { return nil }
         return try? decoder.decode(UserProfile.self, from: patched)
     }
@@ -75,6 +76,7 @@ final class LocalStore {
         incoming = read("incoming", as: [IncomingLike].self) ?? []
         matches = read("matches", as: [Match].self) ?? []
         chats = read("chats", as: [Chat].self) ?? []
+        loadOwnerPage()
     }
 
     // MARK: Аккаунт
@@ -91,7 +93,11 @@ final class LocalStore {
         matches = []
         chats = []
         catalog = []
-        for name in ["profile", "catalog", "decisions", "incoming", "matches", "chats"] {
+        ownerPosts = []
+        subscribers = []
+        likedPostIDs = []
+        for name in ["profile", "catalog", "decisions", "incoming", "matches", "chats",
+                     "owner.posts", "owner.subscribers", "owner.likes"] {
             try? FileManager.default.removeItem(at: url(name))
         }
         PhotoStore.shared.deleteAll()
@@ -112,6 +118,87 @@ final class LocalStore {
             guard let distance = person.distanceKm else { return true }
             return distance <= me.searchRadiusKm
         }
+    }
+
+    // MARK: Публичная страница владельца
+
+    /// Посты страницы владельца.
+    private(set) var ownerPosts: [OwnerPost] = []
+    /// Подписчики страницы.
+    private(set) var subscribers: [OwnerSubscriber] = []
+    /// Подписки: id постов, лайкнутых мной.
+    private(set) var likedPostIDs: Set<String> = []
+
+    func loadOwnerPage() {
+        ownerPosts = read("owner.posts", as: [OwnerPost].self) ?? []
+        subscribers = read("owner.subscribers", as: [OwnerSubscriber].self) ?? []
+        likedPostIDs = Set(read("owner.likes", as: [String].self) ?? [])
+    }
+
+    func saveOwnerPosts() {
+        ownerPosts.sort { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return lhs.createdAt > rhs.createdAt
+        }
+        write(ownerPosts, to: "owner.posts")
+    }
+
+    func addOwnerPost(_ post: OwnerPost) {
+        ownerPosts.insert(post, at: 0)
+        saveOwnerPosts()
+    }
+
+    func deleteOwnerPost(id: String) {
+        ownerPosts.removeAll { $0.id == id }
+        saveOwnerPosts()
+    }
+
+    func togglePostPin(id: String) {
+        guard let index = ownerPosts.firstIndex(where: { $0.id == id }) else { return }
+        ownerPosts[index].isPinned.toggle()
+        saveOwnerPosts()
+    }
+
+    func togglePostLike(id: String) -> Bool {
+        guard let index = ownerPosts.firstIndex(where: { $0.id == id }) else { return false }
+        var liked = likedPostIDs
+        if liked.contains(id) {
+            liked.remove(id)
+            ownerPosts[index].likes = max(0, ownerPosts[index].likes - 1)
+        } else {
+            liked.insert(id)
+            ownerPosts[index].likes += 1
+        }
+        likedPostIDs = liked
+        write(Array(liked), to: "owner.likes")
+        saveOwnerPosts()
+        return liked.contains(id)
+    }
+
+    func addComment(_ text: String, postID: String, author: String) {
+        guard let index = ownerPosts.firstIndex(where: { $0.id == postID }) else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ownerPosts[index].comments.append(OwnerComment(
+            id: UUID().uuidString,
+            author: author,
+            text: trimmed,
+            createdAt: Date()
+        ))
+        saveOwnerPosts()
+    }
+
+    func subscribe(name: String, city: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard !subscribers.contains(where: { $0.displayName == trimmed }) else { return }
+        subscribers.append(OwnerSubscriber(
+            id: UUID().uuidString,
+            displayName: trimmed,
+            city: city,
+            subscribedAt: Date()
+        ))
+        write(subscribers, to: "owner.subscribers")
     }
 
     /// Сколько анкет отсекает текущий радиус — подсказка в фильтрах.

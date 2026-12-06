@@ -102,6 +102,8 @@ struct UserProfile: Codable, Identifiable, Equatable {
     var searchRadiusKm: Int
     /// Искать только в своём городе (игнорирует радиус).
     var searchOnlyMyCity: Bool
+    /// Публичная страница (только у владельца приложения): посты, подписчики.
+    var hasPublicPage: Bool
     var createdAt: Date
 
     var age: Int {
@@ -131,6 +133,7 @@ struct UserProfile: Codable, Identifiable, Equatable {
             isHidden: false,
             searchRadiusKm: 50,
             searchOnlyMyCity: false,
+            hasPublicPage: false,
             createdAt: Date()
         )
     }
@@ -246,4 +249,33 @@ enum Cities {
     ]
 
     static var all: [String] { russia + cis }
+}
+
+// MARK: - Публичная страница владельца
+
+/// Пост на странице: текст, фото, дата, счётчики.
+struct OwnerPost: Codable, Identifiable, Equatable {
+    var id: String
+    var text: String
+    var photoIDs: [String]
+    var createdAt: Date
+    var likes: Int
+    var isPinned: Bool = false
+    var comments: [OwnerComment]
+}
+
+/// Подписчик страницы.
+struct OwnerSubscriber: Codable, Identifiable, Equatable {
+    var id: String
+    var displayName: String
+    var city: String
+    var subscribedAt: Date
+}
+
+/// Комментарий под постом.
+struct OwnerComment: Codable, Identifiable, Equatable {
+    var id: String
+    var author: String
+    var text: String
+    var createdAt: Date
 }

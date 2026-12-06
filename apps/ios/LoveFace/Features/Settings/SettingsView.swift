@@ -128,14 +128,19 @@ struct SettingsView: View {
             Button { showRules = true } label: {
                 Label("Лицензия App Store", systemImage: "app.badge")
             }
-            Button {
-                showAdmin = true
+            NavigationLink {
+                AboutView()
             } label: {
                 HStack {
                     Label("О приложении", systemImage: "info.circle")
                     Spacer()
                     Text(AppInfo.version).foregroundStyle(Theme.Color.textSecondary)
                 }
+            }
+            NavigationLink {
+                OwnerPageView()
+            } label: {
+                Label("Страница создателя", systemImage: "person.2.fill")
             }
         }
     }

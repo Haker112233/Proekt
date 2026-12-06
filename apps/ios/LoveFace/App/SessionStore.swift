@@ -54,6 +54,9 @@ final class Session {
     }
 
     func completeOnboarding(_ profile: UserProfile) {
+        var profile = profile
+        // Публичная страница с постами и подписчиками — только у владельца.
+        profile.hasPublicPage = AdminSettings.isOwner(profile.phone)
         store.saveProfile(profile)
         store.seedCatalogIfNeeded(includeSamples: AdminSettings.samplesEnabled)
         forceOnboarding = false
