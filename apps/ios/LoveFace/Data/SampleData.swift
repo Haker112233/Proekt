@@ -4,8 +4,7 @@ import Foundation
 ///
 /// Это не «демо-режим»: каталог нужен, чтобы лента, лайки и переписка были
 /// живыми до подключения сервера. Отключается в админ-панели
-/// (Настройки → Админ-панель → «Демо-анкеты») — тогда лента работает только
-/// с реальными людьми с backend.
+/// (Настройки → О приложении ×5 → «Показывать анкеты для демонстрации»).
 enum SampleData {
     static let people: [Person] = [
         Person(id: "s1", displayName: "Анна", age: 27, gender: .female, city: "Москва",
@@ -13,57 +12,49 @@ enum SampleData {
                job: "Дизайнер интерьеров", education: "РГХПУ им. Строганова", height: 170,
                goals: [.serious, .dating], interests: [.art, .cinema, .travel, .cooking],
                photoIDs: ["bundle:anna1", "bundle:anna2"], isVerified: true,
-               lastActive: Date().addingTimeInterval(-120), wantsMatch: true,
-               replyLines: ["Привет! Как проходит день?", "О, мне тоже так нравится 🙂", "А какие выставки любишь?", "Расскажи, где ты обычно бываешь по выходным?"]),
+               lastActive: Date().addingTimeInterval(-120)),
         Person(id: "s2", displayName: "Дмитрий", age: 30, gender: .male, city: "Москва",
                distanceKm: 4, bio: "Разработчик. Бегаю по утрам, готовлю пасту лучше, чем в ресторане.",
                job: "iOS-разработчик", education: "МФТИ", height: 182,
                goals: [.serious], interests: [.tech, .sport, .cooking, .music],
                photoIDs: ["bundle:dmitry1", "bundle:dmitry2"], isVerified: false,
-               lastActive: Date().addingTimeInterval(-60), wantsMatch: true,
-               replyLines: ["Привет! Видел твой профиль — классные фото.", "Что смотришь сейчас из сериалов?", "Давай как-нибудь выпьем кофе?", "Согласен на все сто 🙂"]),
+               lastActive: Date().addingTimeInterval(-60)),
         Person(id: "s3", displayName: "Мария", age: 25, gender: .female, city: "Санкт-Петербург",
                distanceKm: 8, bio: "Пишу код и стихи. Покажу свой любимый кинозал.",
                job: "Frontend-разработчик", education: "ИТМО", height: 165,
-               goals: [.dating, .chat], interests: [.cinema, .books, .tech, .dating],
+               goals: [.dating, .chat], interests: [.cinema, .books, .tech, .music],
                photoIDs: ["bundle:maria1"], isVerified: true,
-               lastActive: Date().addingTimeInterval(-900), wantsMatch: false,
-               replyLines: ["Ого, привет!", "Какой у тебя любимый фильм?", "Ха, отличный вкус.", "Может, встретимся в центре?"]),
+               lastActive: Date().addingTimeInterval(-900)),
         Person(id: "s4", displayName: "Ольга", age: 29, gender: .female, city: "Москва",
                distanceKm: 3, bio: "Йога, горы, фотоплёнка. Верю в спокойные отношения без драмы.",
                job: "Фотограф", education: "Школа фотографии", height: 172,
                goals: [.serious, .friendship], interests: [.photo, .yoga, .nature, .travel],
                photoIDs: ["bundle:olga1", "bundle:olga2"], isVerified: true,
-               lastActive: Date(), wantsMatch: true,
-               replyLines: ["Привет! Люблю, когда пишут первыми.", "Горы — это моя слабость.", "А ты фотографируешь?", "Давай как-нибудь прогуляемся?"]),
+               lastActive: Date()),
         Person(id: "s5", displayName: "Максим", age: 33, gender: .male, city: "Екатеринбург",
                distanceKm: 12, bio: "Архитектор, велосипед, джаз. Ищу ту, с кем захочется строить дом.",
                job: "Архитектор", education: "УрФУ", height: 188,
                goals: [.serious], interests: [.art, .music, .sport, .travel],
                photoIDs: ["bundle:maxim1"], isVerified: false,
-               lastActive: Date().addingTimeInterval(-3600), wantsMatch: true,
-               replyLines: ["Привет! Красивый у тебя профиль.", "Джаз слушаешь?", "Давай выпьем кофе на неделе."]),
+               lastActive: Date().addingTimeInterval(-3600)),
         Person(id: "s6", displayName: "Екатерина", age: 26, gender: .female, city: "Казань",
                distanceKm: 15, bio: "Врач, кошатница. Обожаю спонтанные поездки на выходные.",
                job: "Врач-терапевт", education: "КГМУ", height: 168,
                goals: [.dating, .friendship], interests: [.animals, .travel, .books, .music],
                photoIDs: ["bundle:ekaterina1"], isVerified: true,
-               lastActive: Date().addingTimeInterval(-1800), wantsMatch: false,
-               replyLines: ["Приветик! Как дела?", "Обожаю кошек, а у тебя есть питомец?", "Куда бы ты поехал на выходные?"]),
+               lastActive: Date().addingTimeInterval(-1800)),
         Person(id: "s7", displayName: "Илья", age: 28, gender: .male, city: "Москва",
                distanceKm: 6, bio: "Играю в баскетбол, готовлю бургеры. Просто ищем хорошенькую компанию.",
                job: "Менеджер", education: "ВШЭ", height: 184,
                goals: [.friendship, .chat], interests: [.sport, .games, .cooking, .cars],
                photoIDs: ["bundle:ilya1"], isVerified: false,
-               lastActive: Date().addingTimeInterval(-7200), wantsMatch: true,
-               replyLines: ["Хэй! Как настроение?", "Баскетбол смотрела когда-нибудь?", "Давай сыграем в что-нибудь?"]),
+               lastActive: Date().addingTimeInterval(-7200)),
         Person(id: "s8", displayName: "София", age: 24, gender: .female, city: "Новосибирск",
                distanceKm: 20, bio: "Учу языки, танцую сальсу. Жду того, кто умеет удивлять.",
                job: "Переводчик", education: "НГУ", height: 163,
                goals: [.dating, .chat], interests: [.languages, .dancing, .music, .travel],
                photoIDs: ["bundle:sofia1", "bundle:sofia2"], isVerified: true,
-               lastActive: Date().addingTimeInterval(-4500), wantsMatch: true,
-               replyLines: ["Привет! На каком языке говоришь?", "Сальса — это моя любовь.", "Обожаю знакомства, где всё искренне."])
+               lastActive: Date().addingTimeInterval(-4500))
     ]
 
     static let incomingLikes: [IncomingLike] = [
@@ -71,18 +62,20 @@ enum SampleData {
         IncomingLike(id: UUID().uuidString, person: people[4], createdAt: Date().addingTimeInterval(-3600), isSuperLike: true),
         IncomingLike(id: UUID().uuidString, person: people[6], createdAt: Date().addingTimeInterval(-7200), isSuperLike: false)
     ]
-}
 
-extension Person {
-    /// Для демо-анкет: отвечает ли взаимностью (нужно для показа мэтча).
-    var wantsMatch: Bool {
-        get { UserDefaults.standard.bool(forKey: "wantsMatch.\(id)") }
-        set { UserDefaults.standard.set(newValue, forKey: "wantsMatch.\(id)") }
-    }
+    /// Кто из каталога отвечает взаимной симпатией (нужно для показа мэтча).
+    static let repliesBack: Set<String> = ["s1", "s2", "s4", "s5", "s8"]
 
-    /// Заготовки ответов собеседника (заменятся сервером, когда он появится).
-    var replyLines: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "replies.\(id)") ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "replies.\(id)") }
-    }
+    /// Заготовки фраз собеседника — чтобы переписка не была «в пустоту».
+    /// Заменяются сервером, когда он появится.
+    static let replies: [String: [String]] = [
+        "s1": ["Привет! Как проходит день?", "О, мне тоже так нравится 🙂", "А какие выставки любишь?", "Расскажи, где ты обычно бываешь по выходным?"],
+        "s2": ["Привет! Видел твой профиль — классные фото.", "Что смотришь сейчас из сериалов?", "Давай как-нибудь выпьем кофе?", "Согласен на все сто 🙂"],
+        "s3": ["Ого, привет!", "Какой у тебя любимый фильм?", "Ха, отличный вкус.", "Может, встретимся в центре?"],
+        "s4": ["Привет! Люблю, когда пишут первыми.", "Горы — это моя слабость.", "А ты фотографируешь?", "Давай как-нибудь прогуляемся?"],
+        "s5": ["Привет! Красивый у тебя профиль.", "Джаз слушаешь?", "Давай выпьем кофе на неделе."],
+        "s6": ["Приветик! Как дела?", "Обожаю кошек, а у тебя есть питомец?", "Куда бы ты поехал на выходные?"],
+        "s7": ["Хэй! Как настроение?", "Баскетбол смотрела когда-нибудь?", "Давай сыграем в что-нибудь?"],
+        "s8": ["Привет! На каком языке говоришь?", "Сальса — это моя любовь.", "Обожаю знакомства, где всё искренне."]
+    ]
 }

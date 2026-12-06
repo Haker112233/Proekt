@@ -103,8 +103,8 @@ final class LocalStore {
 
         // Взаимность: с вероятностью из демо-профиля человек «отвечает» лайком.
         guard decision != .skip else { return }
-        let asksBack = incoming.contains { $0.person.id == person.id }
-        if decision == .superLike || asksBack || person.wantsMatch {
+        let asksBack = willMatch(person)
+        if decision == .superLike || asksBack {
             createMatch(with: person)
             incoming.removeAll { $0.person.id == person.id }
             write(incoming, to: "incoming")
@@ -113,8 +113,8 @@ final class LocalStore {
 
     /// Ответит ли человек взаимностью (для показа мэтч-экрана до записи решения).
     func willMatch(_ person: Person) -> Bool {
-        if person.wantsMatch { return true }
-        return incoming.contains { $0.person.id == person.id }
+        if incoming.contains(where: { $0.person.id == person.id }) { return true }
+        return SampleData.repliesBack.contains(person.id)
     }
 
     /// Убирает входящий лайк из списка (после ответа).
@@ -197,7 +197,7 @@ final class LocalStore {
     /// Ответ собеседника — чтобы переписка в готовом приложении не была «в пустоту».
     private func autoReply(in index: Int) {
         let person = chats[index].person
-        let lines = person.replyLines
+        let lines = SampleData.replies[person.id] ?? []
         guard !lines.isEmpty else { return }
         let reply = lines.randomElement() ?? ""
         let chatID = chats[index].id
