@@ -72,7 +72,8 @@ struct PhotoRef: Decodable, Identifiable {
     let isMain: Bool?
 }
 
-private struct _NoData: Decodable { init() {} }
+/// Пустой ответ API ({success:true} без data). Internal, т.к. используется в APIClient и экранах.
+struct _NoData: Decodable { init() {} }
 struct OkResult: Decodable { let ok: Bool? }
 
 // MARK: - Лента

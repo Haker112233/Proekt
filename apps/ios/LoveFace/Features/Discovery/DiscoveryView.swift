@@ -50,7 +50,9 @@ struct DiscoveryView: View {
             ZStack {
                 ForEach(model.cards.suffix(2).reversed()) { card in
                     ProfileCardView(card: card) { direction in
-                        Task { await model.swipe(direction) }
+                        // ProfileCardView.SwipeDirection -> DiscoveryViewModel.Swipe
+                        let mapped: DiscoveryViewModel.Swipe = (direction == .like) ? .like : .skip
+                        Task { await model.swipe(mapped) }
                     }
                     .padding(.horizontal, Theme.Spacing.md)
                     .transition(.asymmetric(insertion: .scale(scale: 0.94), removal: .move(edge: .leading).combined(with: .opacity)))
