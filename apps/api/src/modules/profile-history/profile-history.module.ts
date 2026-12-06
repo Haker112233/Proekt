@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { ProfileHistoryController } from './profile-history.controller';
+import { ProfileHistoryService } from './profile-history.service';
 
 /**
- * Граница модуля ProfileHistoryModule (Этап 2 — каркас).
- * Реализация: Этап 7 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * ProfileHistoryModule (Этап 7): отдельная страница истории просмотров.
  */
-@Module({})
+@Module({
+  imports: [AuthModule],
+  controllers: [ProfileHistoryController],
+  providers: [ProfileHistoryService],
+})
 export class ProfileHistoryModule {}
