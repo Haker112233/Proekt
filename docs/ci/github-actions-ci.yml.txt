@@ -1,5 +1,12 @@
 name: CI
 
+# Файл подготовлен в docs/ci и НЕ активирован: у текущего токена нет scope `workflow`.
+# Активация: добавить scope `workflow` в классический PAT и переместить файл в .github/workflows/ci.yml.
+#
+# Что покрывает: валидация compose и Prisma, сборка API, unit-тесты, e2e на реальном PostgreSQL 16
+# (сервис-контейнер), проверка конфигурации iOS-проекта (без macOS-сборки). Сборка iOS — отдельный
+# job на macOS-раннере (раскомментировать после получения Apple Developer/Q10).
+
 on:
   push:
     branches: [main]
@@ -22,8 +29,91 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: npm
+      - name: Install deps
+        run: npm ci
       - name: Validate Prisma schema
         working-directory: apps/api
         env:
           DATABASE_URL: postgresql://user:pass@localhost:5432/loveface_dev
-        run: npx -y prisma@5.22.0 validate --schema prisma/schema.prisma
+        run: npx prisma validate --schema prisma/schema.prisma
+
+  api-unit:
+    name: API unit tests + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - name: Build
+        working-directory: apps/api
+        run: npm run build
+      - name: Unit tests
+        working-directory: apps/api
+        run: npm test -- --ci
+
+  api-e2e:
+    name: API e2e (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: loveface
+          POSTGRES_PASSWORD: loveface_dev_password
+          POSTGRES_DB: loveface_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U loveface" --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://loveface:loveface_dev_password@localhost:5432/loveface_test?schema=public
+      JWT_ACCESS_SECRET: ci_access_secret_1234567890
+      JWT_REFRESH_SECRET: ci_refresh_secret_1234567890
+      DEV_EXPOSE_SMS_CODE: "true"
+      MEDIA_LOCAL_DIR: /tmp/loveface-media-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - name: Prisma generate
+        working-directory: apps/api
+        run: npx prisma generate
+      - name: Apply migrations
+        working-directory: apps/api
+        run: npx prisma migrate deploy
+      - name: E2E
+        working-directory: apps/api
+        run: npm run test:e2e -- --ci
+
+  ios-project:
+    name: iOS project config (no macOS build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate project.yml is parseable YAML
+        run: |
+          python3 - <<'PY'
+          import sys, yaml
+          with open('apps/ios/project.yml') as f:
+              data = yaml.safe_load(f)
+          assert data['targets']['LoveFace']['type'] == 'application'
+          print('project.yml ok')
+          PY
+
+  # Раскомментировать, когда появится Apple Developer (Q10) и macOS-раннер:
+  # ios-build:
+  #   name: iOS build & unit tests
+  #   runs-on: macos-14
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - run: brew install xcodegen
+  #     - run: cd apps/ios && xcodegen generate
+  #     - run: |
+  #         cd apps/ios && xcodebuild -scheme LoveFace \
+  #           -destination 'platform=iOS Simulator,name=iPhone 15' test

@@ -7,6 +7,7 @@ import {
 import { RequiresPhoneVerified } from "../../common/decorators/auth.decorators";
 import { AppealDto, CreateReportDto } from "./dto/moderation.dto";
 import { ModerationService } from "./moderation.service";
+import { RateLimit } from "../../common/rate-limit/rate-limit.guard";
 
 /** Пользовательские маршруты жалоб и апелляций. */
 @ApiTags("reports")
@@ -16,6 +17,7 @@ import { ModerationService } from "./moderation.service";
 export class ReportsController {
   constructor(private readonly moderation: ModerationService) {}
 
+  @RateLimit({ name: "reports.create", limit: 10, windowSec: 600 })
   @Post("reports")
   @HttpCode(201)
   @ApiOperation({

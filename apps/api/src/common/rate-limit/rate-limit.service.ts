@@ -1,5 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import type Redis from 'ioredis';
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import type Redis from "ioredis";
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -15,11 +15,18 @@ export interface RateLimitResult {
 @Injectable()
 export class RateLimitService {
   private readonly logger = new Logger(RateLimitService.name);
-  private readonly memory = new Map<string, { count: number; resetAt: number }>();
+  private readonly memory = new Map<
+    string,
+    { count: number; resetAt: number }
+  >();
 
-  constructor(@Inject('REDIS_CLIENT') private readonly redis: Redis | null) {}
+  constructor(@Inject("REDIS_CLIENT") private readonly redis: Redis | null) {}
 
-  async hit(key: string, limit: number, windowSec: number): Promise<RateLimitResult> {
+  async hit(
+    key: string,
+    limit: number,
+    windowSec: number,
+  ): Promise<RateLimitResult> {
     if (this.redis) {
       try {
         const fullKey = `rl:${key}`;
@@ -33,7 +40,9 @@ export class RateLimitService {
         };
       } catch (error) {
         // Redis недоступен — не блокируем бизнес, но пишем ошибку и используем фолбэк.
-        this.logger.error(`Redis rate-limit failed: ${(error as Error).message}`);
+        this.logger.error(
+          `Redis rate-limit failed: ${(error as Error).message}`,
+        );
       }
     }
     const now = Date.now();
