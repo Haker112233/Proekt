@@ -147,7 +147,10 @@ struct ChatsListView: View {
         guard let last = chat.messages.last else { return "Совпадение — напишите первым" }
         switch last.kind {
         case .voice: return "Голосовое сообщение · \(Int(last.duration ?? 0)) с"
-        case .video: return "Видеокружок · \(Int(last.duration ?? 0)) с"
+        case .video: return (last.duration ?? 0) <= 61
+            ? "Видеокружок · \(Int(last.duration ?? 0)) с"
+            : "Видео"
+        case .photo: return "Фото"
         case .text: return last.text
         }
     }
