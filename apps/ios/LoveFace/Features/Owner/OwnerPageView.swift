@@ -29,8 +29,8 @@ struct OwnerPageView: View {
             }
             .padding(.bottom, Theme.Spacing.xl)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
         .navigationTitle("Страница создателя")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -365,7 +365,6 @@ struct PostComposerSheet: View {
                 .padding(Theme.Spacing.md)
             }
             .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
             .navigationTitle("Новый пост")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -441,7 +440,6 @@ struct SubscribersSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
             .navigationTitle("Подписчики")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

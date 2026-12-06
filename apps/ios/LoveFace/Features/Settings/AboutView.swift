@@ -19,8 +19,8 @@ struct AboutView: View {
             .padding(Theme.Spacing.md)
             .padding(.bottom, Theme.Spacing.xl)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
         .navigationTitle("О приложении")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showRules) { RulesSheet() }

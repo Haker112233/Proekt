@@ -81,7 +81,6 @@ struct AdminPanelView: View {
             .padding(Theme.Spacing.lg)
         }
         .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
         .onAppear { AdminSettings.ensureDefaultPassword() }
     }
 
@@ -242,6 +241,7 @@ struct AdminSettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.Color.background.ignoresSafeArea())
+        .scrollDismissesKeyboard(.interactively)
         .confirmationDialog("Сбросить все данные?", isPresented: $showResetConfirm, titleVisibility: .visible) {
             Button("Сбросить", role: .destructive) {
                 LocalStore.shared.clearCatalog()

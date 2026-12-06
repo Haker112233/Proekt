@@ -26,7 +26,9 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
+            .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { _ in
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            })
             .listRowBackground(Theme.Color.surface)
             .navigationTitle("Настройки")
             .sheet(isPresented: $showRules) { RulesSheet() }
@@ -227,7 +229,6 @@ struct BlockedListView: View {
             message: "Заблокировать можно из чата или анкеты — человек исчезнет из ленты и не сможет писать."
         )
         .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
         .navigationTitle("Заблокированные")
     }
 }

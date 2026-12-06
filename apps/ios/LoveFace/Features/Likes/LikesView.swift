@@ -29,14 +29,10 @@ struct LikesView: View {
                 }
             }
             .safeAreaInset(edge: .top) {
-                Picker("", selection: $segment) {
-                    Text("Мне (\(likes.count))").tag(0)
-                    Text("От меня").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.xs)
-                .background(Theme.Color.background)
+                VKSegment(selection: $segment, items: ["Я нравлюсь (\(likes.count))", "От меня"])
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(Theme.Color.background)
             }
             .navigationTitle("Симпатии")
             .navigationBarTitleDisplayMode(.inline)
@@ -121,18 +117,31 @@ struct LikesView: View {
             .padding(Theme.Spacing.sm)
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
-        .overlay(alignment: .topTrailing) {
-            Button {
-                respond(like, like: true)
-            } label: {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Theme.Color.accent))
+        .overlay(alignment: .bottom) {
+            HStack(spacing: Theme.Spacing.xs) {
+                Button {
+                    respond(like, like: false)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .frame(width: 48, height: 36)
+                        .background(Capsule().fill(Theme.Color.white))
+                }
+                .accessibilityLabel("Пропустить")
+
+                Button {
+                    respond(like, like: true)
+                } label: {
+                    Image(systemName: "heart")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .frame(width: 48, height: 36)
+                        .background(Capsule().fill(Theme.Color.white))
+                }
+                .accessibilityLabel("Ответить взаимностью")
             }
-            .padding(8)
-            .accessibilityLabel("Ответить взаимностью")
+            .padding(.bottom, 8)
         }
         .onTapGesture { selectedPerson = like.person }
         .contextMenu {

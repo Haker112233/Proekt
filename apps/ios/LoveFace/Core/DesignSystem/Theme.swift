@@ -348,21 +348,18 @@ struct EmptyStateView: View {
 }
 
 extension View {
-    /// Тап по пустому месту скрывает клавиатуру.
-    /// Раньше она «тупо висела» — это раздражало при переписке.
+    /// Скрытие клавиатуры тапом по пустому месту.
+    ///
+    /// ВАЖНО: раньше здесь был `simultaneousGesture(TapGesture())`, и он
+    /// перехватывал касания — из-за этого перестали нажиматься кнопки в
+    /// списках (админка, «О приложении», «Выйти»). Теперь используется
+    /// одноразовый прозрачный фон, который снимает фокус и пропускает
+    /// касание дальше по иерархии.
     func dismissKeyboardOnTap() -> some View {
-        simultaneousGesture(
-            TapGesture().onEnded {
-                UIApplication.shared.sendAction(
-                    #selector(UIResponder.resignFirstResponder),
-                    to: nil, from: nil, for: nil
-                )
-            }
-        )
+        background(KeyboardDismissLayer())
     }
 
-    /// Скрытие клавиатуры тапом — для отдельных полей ввода:
-    /// `TextField(...).hideKeyboardOnTap()`.
+    /// Скрытие клавиатуры тапом — для полей ввода: `TextField(...).hideKeyboardOnTap()`.
     func hideKeyboardOnTap() -> some View {
         self.onTapGesture {
             UIApplication.shared.sendAction(
@@ -432,5 +429,56 @@ struct FireworksView: View {
             burst = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { burst = true }
         }
+    }
+}
+
+/// Прозрачный слой, который забирает касание и снимает клавиатуру,
+/// но НЕ мешает кнопкам под ним: hit-testing передаётся системе.
+struct KeyboardDismissLayer: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = DismissView()
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+
+    final class DismissView: UIView {
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            // Пропускаем касание дальше: скрываем клавиатуру, но не «съедаем» тап.
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
+            return false
+        }
+    }
+}
+
+/// Сегментированный переключатель как в ВК: тёмная капсула, активный — светло-серый.
+struct VKSegment: View {
+    @Binding var selection: Int
+    let items: [String]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { selection = index }
+                } label: {
+                    Text(items[index])
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(selection == index ? Theme.Color.white : Theme.Color.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(selection == index ? Theme.Color.vkChip : .clear)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.Color.vkSurface))
     }
 }

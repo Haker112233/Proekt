@@ -35,8 +35,8 @@ targets:
     info:
       path: LoveFace/Info.plist
       properties:
-        CFBundleShortVersionString: "1.5.0"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "1.5.1"
+        CFBundleVersion: "8"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIUserInterfaceStyle: Dark

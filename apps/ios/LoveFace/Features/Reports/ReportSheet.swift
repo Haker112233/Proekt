@@ -90,8 +90,8 @@ struct ReportSheet: View {
                 }
                 .padding(Theme.Spacing.md)
             }
-            .background(Theme.Color.background.ignoresSafeArea())
-            .dismissKeyboardOnTap()
+            .scrollDismissesKeyboard(.interactively)
+        .background(Theme.Color.background.ignoresSafeArea())
             .overlay {
                 if sent { sentBanner }
             }

@@ -494,8 +494,8 @@ struct PersonDetailsSheet: View {
                     .padding(.bottom, Theme.Spacing.xl)
                 }
             }
-            .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
+            .scrollDismissesKeyboard(.interactively)
+        .background(Theme.Color.background.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -627,24 +627,37 @@ struct FeedFiltersSheet: View {
                     Text("Расстояние считается приблизительно по городу. Точные координаты другим не видны.")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
+
                 }
                 .padding(Theme.Spacing.lg)
             }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    session.updateProfile { profile in
+                        profile.searchRadiusKm = Int(radius)
+                        profile.searchOnlyMyCity = onlyMyCity
+                    }
+                    onApply()
+                    dismiss()
+                } label: {
+                    Text("Применить")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.xs)
+                .background(Theme.Color.background)
+            }
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
             .navigationTitle("Фильтры")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Готово") {
-                        session.updateProfile { profile in
-                            profile.searchRadiusKm = Int(radius)
-                            profile.searchOnlyMyCity = onlyMyCity
-                        }
-                        onApply()
-                        dismiss()
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Сбросить") {
+                        radius = 50
+                        onlyMyCity = false
                     }
-                    .fontWeight(.semibold)
+                    .font(Theme.Font.captionBold)
                 }
             }
             .sheet(isPresented: $showCity) {
@@ -741,7 +754,6 @@ struct OutreachSheet: View {
             }
             .padding(Theme.Spacing.lg)
             .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
             .navigationTitle("Написать первым")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

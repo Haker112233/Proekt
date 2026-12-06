@@ -193,7 +193,6 @@ struct ReportDetailView: View {
                 }
             }
             .background(Theme.Color.background.ignoresSafeArea())
-            .dismissKeyboardOnTap()
             .scrollDismissesKeyboard(.interactively)
             .overlay(alignment: .bottom) {
                 if let statusFlash {
@@ -435,7 +434,6 @@ struct AIAssistantSettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
         .navigationTitle("Нейросеть")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

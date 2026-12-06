@@ -150,7 +150,6 @@ struct ProfileEditView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
             .navigationTitle("Редактирование")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

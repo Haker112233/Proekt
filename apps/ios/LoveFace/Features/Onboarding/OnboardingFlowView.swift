@@ -41,7 +41,6 @@ struct OnboardingFlowView: View {
             navigation
         }
         .background(Theme.Color.background.ignoresSafeArea())
-        .dismissKeyboardOnTap()
         .sheet(isPresented: $showRules) { RulesSheet() }
     }
 
