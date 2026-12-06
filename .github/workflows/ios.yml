@@ -47,7 +47,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             -derivedDataPath build-sim \
-            build | tail -n 60
+            build 2>&1 | grep -E "error:|warning:|BUILD" | head -n 60
 
       # Собираем БЕЗ подписи: ad-hoc подпись запрещена на новых SDK
       # («Ad Hoc code signing is not allowed with SDK 'iOS 26.x'»).
@@ -61,7 +61,7 @@ jobs:
             -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             -derivedDataPath build-device \
-            build | tail -n 60
+            build 2>&1 | grep -E "error:|warning:|BUILD" | head -n 60
 
       - name: Package IPA
         working-directory: apps/ios
