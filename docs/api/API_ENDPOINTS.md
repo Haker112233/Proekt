@@ -162,3 +162,16 @@
 | POST | `/api/v1/privacy/export` | экспорт моих данных (JSON) |
 
 Детали: `docs/api/PRIVACY_API.md`.
+
+## Верификация (Этап 15.4)
+
+| Метод | Путь | Роль |
+|---|---|---|
+| GET | `/api/v1/verification/me` | пользователь |
+| POST | `/api/v1/verification/requests` | пользователь (multipart-селфи) |
+| DELETE | `/api/v1/verification/requests` | пользователь (отзыв) |
+| GET | `/api/v1/admin/verifications` | staff SUPPORT+ |
+| GET | `/api/v1/admin/verifications/:id/selfie` | staff MODERATOR+ |
+| POST | `/api/v1/admin/verifications/:id/decide` | staff MODERATOR+ |
+
+Детали и ограничения (нет биометрии): `docs/api/VERIFICATION_API.md`.
