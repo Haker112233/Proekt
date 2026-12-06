@@ -1,9 +1,9 @@
-import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module';
-import { RealtimeModule } from '../../realtime/realtime.module';
-import { NotificationsModule } from '../notifications/notifications.module';
-import { LikesController } from './likes.controller';
-import { LikesService } from './likes.service';
+import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module";
+import { RealtimeModule } from "../../realtime/realtime.module";
+import { NotificationsModule } from "../notifications/notifications.module";
+import { LikesController } from "./likes.controller";
+import { LikesService } from "./likes.service";
 
 /**
  * LikesModule (Этап 6): лайки, отмена/отклонение, вкладки incoming/outgoing/mutual,

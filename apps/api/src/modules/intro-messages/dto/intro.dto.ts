@@ -1,11 +1,11 @@
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class SendIntroDto {
   @IsString()
   targetProfileId!: string;
 
-  @IsIn(['TEXT', 'VOICE', 'VIDEO_CIRCLE'])
-  type!: 'TEXT' | 'VOICE' | 'VIDEO_CIRCLE';
+  @IsIn(["TEXT", "VOICE", "VIDEO_CIRCLE"])
+  type!: "TEXT" | "VOICE" | "VIDEO_CIRCLE";
 
   @IsOptional()
   @IsString()

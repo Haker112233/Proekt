@@ -143,3 +143,13 @@
 | DELETE | `/api/v1/account/deletion-request` | восстановить в пределах срока |
 
 Детали: `docs/api/ACCOUNT_DELETION_API.md`.
+
+## Блокировки (Этап 15.2)
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/v1/blocks` | мой список блокировок |
+| POST | `/api/v1/blocks` | заблокировать (`{profileId, reason?}`) |
+| DELETE | `/api/v1/blocks/:profileId` | снять блокировку |
+
+Детали: `docs/api/BLOCKS_API.md`.

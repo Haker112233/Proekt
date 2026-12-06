@@ -1,16 +1,27 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { IntroMessage, IntroMessageStatus, MessageType, Prisma } from '@prisma/client';
-import { AuditService } from '../../common/audit/audit.service';
-import { AppError, ErrorCodes, badRequest, forbidden, notFound } from '../../common/errors/app-error';
-import { PrismaService } from '../../prisma/prisma.service';
-import { MediaStorageService } from '../media/media-storage.service';
+import { Injectable, Logger } from "@nestjs/common";
+import {
+  IntroMessage,
+  IntroMessageStatus,
+  MessageType,
+  Prisma,
+} from "@prisma/client";
+import { AuditService } from "../../common/audit/audit.service";
+import {
+  AppError,
+  ErrorCodes,
+  badRequest,
+  forbidden,
+  notFound,
+} from "../../common/errors/app-error";
+import { PrismaService } from "../../prisma/prisma.service";
+import { MediaStorageService } from "../media/media-storage.service";
 
 export const INTRO_MAX_TEXT = 500;
 export const INTRO_MAX_SECONDS = 300;
 
 export interface IntroInput {
   targetProfileId: string;
-  type: 'TEXT' | 'VOICE' | 'VIDEO_CIRCLE';
+  type: "TEXT" | "VOICE" | "VIDEO_CIRCLE";
   text?: string;
   idempotencyKey: string;
   file?: { buffer: Buffer; declaredMime: string; durationSec?: number };
@@ -36,28 +47,47 @@ export class IntroService {
   ) {}
 
   private async myProfileId(userId: string): Promise<string> {
-    const profile = await this.prisma.profile.findUnique({ where: { userId }, select: { id: true } });
-    if (!profile) throw badRequest('Сначала заполните анкету', ErrorCodes.VALIDATION);
+    const profile = await this.prisma.profile.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    if (!profile)
+      throw badRequest("Сначала заполните анкету", ErrorCodes.VALIDATION);
     return profile.id;
   }
 
-  private async assertPrivacyAllows(targetProfileId: string, fromProfileId: string): Promise<void> {
+  private async assertPrivacyAllows(
+    targetProfileId: string,
+    fromProfileId: string,
+  ): Promise<void> {
     const target = await this.prisma.profile.findUnique({
       where: { id: targetProfileId },
       include: { user: { select: { status: true, privacySettings: true } } },
     });
-    if (!target || target.user.status !== 'ACTIVE') notFound('Анкета');
+    if (!target || target.user.status !== "ACTIVE") throw notFound("Анкета");
     const privacy = target!.user.privacySettings;
     if (privacy && !privacy.acceptIntroMessages) {
-      throw forbidden('Пользователь отключил вступительные сообщения', ErrorCodes.FORBIDDEN);
+      throw forbidden(
+        "Пользователь отключил вступительные сообщения",
+        ErrorCodes.FORBIDDEN,
+      );
     }
-    if (privacy?.introFromVerifiedOnly && !(await this.amVerifed(fromProfileId))) {
-      throw forbidden('Вступительные сообщения только от верифицированных пользователей', ErrorCodes.FORBIDDEN);
+    if (
+      privacy?.introFromVerifiedOnly &&
+      !(await this.amVerifed(fromProfileId))
+    ) {
+      throw forbidden(
+        "Вступительные сообщения только от верифицированных пользователей",
+        ErrorCodes.FORBIDDEN,
+      );
     }
   }
 
   private async amVerifed(profileId: string): Promise<boolean> {
-    const p = await this.prisma.profile.findUnique({ where: { id: profileId }, select: { isVerified: true } });
+    const p = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: { isVerified: true },
+    });
     return Boolean(p?.isVerified);
   }
 
@@ -65,14 +95,26 @@ export class IntroService {
    * Отправить вступительное вместе с лайком. Если лайк уже стоял — вступление всё ещё
    * можно отправить (пока мэтча нет и вступления не было).
    */
-  async send(userId: string, input: IntroInput): Promise<{ intro: IntroMessage; created: boolean; matched: boolean }> {
+  async send(
+    userId: string,
+    input: IntroInput,
+  ): Promise<{ intro: IntroMessage; created: boolean; matched: boolean }> {
     const fromProfileId = await this.myProfileId(userId);
-    if (input.targetProfileId === fromProfileId) throw badRequest('Нельзя отправить вступительное себе', ErrorCodes.VALIDATION);
+    if (input.targetProfileId === fromProfileId)
+      throw badRequest(
+        "Нельзя отправить вступительное себе",
+        ErrorCodes.VALIDATION,
+      );
     await this.assertPrivacyAllows(input.targetProfileId, fromProfileId);
 
     // Идемпотентность по ключу: повторный запрос с тем же ключом возвращает тот же результат.
     const existingByKey = await this.prisma.introMessage.findUnique({
-      where: { fromProfileId_idempotencyKey: { fromProfileId, idempotencyKey: input.idempotencyKey } },
+      where: {
+        fromProfileId_idempotencyKey: {
+          fromProfileId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
     });
     if (existingByKey) {
       return { intro: existingByKey, created: false, matched: false };
@@ -80,21 +122,28 @@ export class IntroService {
 
     // Одно вступление на пару — навсегда.
     const existingPair = await this.prisma.introMessage.findUnique({
-      where: { fromProfileId_toProfileId: { fromProfileId, toProfileId: input.targetProfileId } },
+      where: {
+        fromProfileId_toProfileId: {
+          fromProfileId,
+          toProfileId: input.targetProfileId,
+        },
+      },
     });
     if (existingPair) {
       throw new AppError(
         ErrorCodes.CONFLICT,
-        'Вступительное сообщение этой паре уже отправлялось (одно на пару)',
+        "Вступительное сообщение этой паре уже отправлялось (одно на пару)",
         409,
       );
     }
 
     // Мэтч уже есть? Вступление до мэтча — после мэтча общение идёт в чате.
     const [a, b] = [fromProfileId, input.targetProfileId].sort();
-    const match = await this.prisma.match.findUnique({ where: { profileAId_profileBId: { profileAId: a, profileBId: b } } });
-    if (match && match.status === 'ACTIVE') {
-      throw badRequest('Вы уже в мэтче — пишите в чате', ErrorCodes.VALIDATION);
+    const match = await this.prisma.match.findUnique({
+      where: { profileAId_profileBId: { profileAId: a, profileBId: b } },
+    });
+    if (match && match.status === "ACTIVE") {
+      throw badRequest("Вы уже в мэтче — пишите в чате", ErrorCodes.VALIDATION);
     }
 
     // Валидация контента.
@@ -102,23 +151,49 @@ export class IntroService {
     let mimeType: string | null = null;
     let durationSec: number | null = null;
     let textContent: string | null = null;
-    if (input.type === 'TEXT') {
-      textContent = input.text?.trim() ?? '';
-      if (!textContent) throw badRequest('Пустое вступительное сообщение', ErrorCodes.VALIDATION);
+    if (input.type === "TEXT") {
+      textContent = input.text?.trim() ?? "";
+      if (!textContent)
+        throw badRequest(
+          "Пустое вступительное сообщение",
+          ErrorCodes.VALIDATION,
+        );
       if (textContent.length > INTRO_MAX_TEXT) {
-        throw badRequest(`Текст вступительного не должен превышать ${INTRO_MAX_TEXT} символов`, ErrorCodes.VALIDATION);
+        throw badRequest(
+          `Текст вступительного не должен превышать ${INTRO_MAX_TEXT} символов`,
+          ErrorCodes.VALIDATION,
+        );
       }
     } else {
-      if (!input.file) throw badRequest('Для голосового/видео нужен файл', ErrorCodes.VALIDATION);
+      if (!input.file)
+        throw badRequest(
+          "Для голосового/видео нужен файл",
+          ErrorCodes.VALIDATION,
+        );
       if ((input.file.durationSec ?? 0) > INTRO_MAX_SECONDS) {
-        throw badRequest(`Голосовое/видео не длиннее ${INTRO_MAX_SECONDS} секунд`, ErrorCodes.VALIDATION);
+        throw badRequest(
+          `Голосовое/видео не длиннее ${INTRO_MAX_SECONDS} секунд`,
+          ErrorCodes.VALIDATION,
+        );
       }
       const mime =
-        input.type === 'VOICE'
+        input.type === "VOICE"
           ? this.detectAudio(input.file.buffer)
           : this.storage.detectVideoMime(input.file.buffer);
-      if (!mime) throw badRequest('Содержимое файла не соответствует формату', ErrorCodes.VALIDATION);
-      const stored = await this.storage.save(input.file.buffer, mime, mime.includes('mp4') ? '.m4a' : input.type === 'VOICE' ? '.ogg' : '.mp4');
+      if (!mime)
+        throw badRequest(
+          "Содержимое файла не соответствует формату",
+          ErrorCodes.VALIDATION,
+        );
+      const stored = await this.storage.save(
+        input.file.buffer,
+        mime,
+        mime.includes("mp4")
+          ? ".m4a"
+          : input.type === "VOICE"
+            ? ".ogg"
+            : ".mp4",
+      );
       storageKey = stored.key;
       mimeType = mime;
       durationSec = input.file.durationSec ?? null;
@@ -129,17 +204,32 @@ export class IntroService {
 
     // Лайк ставится тем же действием (правило: вступление — только с лайком).
     let like = await this.prisma.like.findFirst({
-      where: { fromProfileId, toProfileId: input.targetProfileId, status: 'ACTIVE' },
+      where: {
+        fromProfileId,
+        toProfileId: input.targetProfileId,
+        status: "ACTIVE",
+      },
     });
     if (!like) {
       try {
         like = await this.prisma.like.create({
-          data: { fromProfileId, toProfileId: input.targetProfileId, status: 'ACTIVE' },
+          data: {
+            fromProfileId,
+            toProfileId: input.targetProfileId,
+            status: "ACTIVE",
+          },
         });
       } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        ) {
           like = await this.prisma.like.findFirstOrThrow({
-            where: { fromProfileId, toProfileId: input.targetProfileId, status: 'ACTIVE' },
+            where: {
+              fromProfileId,
+              toProfileId: input.targetProfileId,
+              status: "ACTIVE",
+            },
           });
         } else {
           throw error;
@@ -154,7 +244,12 @@ export class IntroService {
           likeId: like.id,
           fromProfileId,
           toProfileId: input.targetProfileId,
-          type: input.type === 'TEXT' ? MessageType.TEXT : input.type === 'VOICE' ? MessageType.VOICE : MessageType.VIDEO,
+          type:
+            input.type === "TEXT"
+              ? MessageType.TEXT
+              : input.type === "VOICE"
+                ? MessageType.VOICE
+                : MessageType.VIDEO,
           textContent,
           storageKey,
           mimeType,
@@ -165,14 +260,32 @@ export class IntroService {
       });
     } catch (error) {
       if (storageKey) await this.storage.remove(storageKey);
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
         // Гонка: параллельный запрос создал вступление для этой пары.
         const pair = await this.prisma.introMessage.findUnique({
-          where: { fromProfileId_toProfileId: { fromProfileId, toProfileId: input.targetProfileId } },
+          where: {
+            fromProfileId_toProfileId: {
+              fromProfileId,
+              toProfileId: input.targetProfileId,
+            },
+          },
         });
-        if (pair) throw new AppError(ErrorCodes.CONFLICT, 'Вступительное сообщение этой паре уже отправлялось (одно на пару)', 409);
+        if (pair)
+          throw new AppError(
+            ErrorCodes.CONFLICT,
+            "Вступительное сообщение этой паре уже отправлялось (одно на пару)",
+            409,
+          );
         const byKey = await this.prisma.introMessage.findUnique({
-          where: { fromProfileId_idempotencyKey: { fromProfileId, idempotencyKey: input.idempotencyKey } },
+          where: {
+            fromProfileId_idempotencyKey: {
+              fromProfileId,
+              idempotencyKey: input.idempotencyKey,
+            },
+          },
         });
         if (byKey) return { intro: byKey, created: false, matched: false };
       }
@@ -181,23 +294,48 @@ export class IntroService {
 
     // Взаимность могла возникнуть, пока шли проверки → попробуем мэтч.
     const reciprocal = await this.prisma.like.findFirst({
-      where: { fromProfileId: input.targetProfileId, toProfileId: fromProfileId, status: 'ACTIVE' },
+      where: {
+        fromProfileId: input.targetProfileId,
+        toProfileId: fromProfileId,
+        status: "ACTIVE",
+      },
     });
     if (reciprocal) {
-      await this.audit.log({ actorType: 'USER', actorId: userId, action: 'intro.send_matched_race', targetType: 'profile', targetId: input.targetProfileId });
+      await this.audit.log({
+        actorType: "USER",
+        actorId: userId,
+        action: "intro.send_matched_race",
+        targetType: "profile",
+        targetId: input.targetProfileId,
+      });
     }
-    await this.audit.log({ actorType: 'USER', actorId: userId, action: 'intro.created', targetType: 'intro_message', targetId: intro.id });
+    await this.audit.log({
+      actorType: "USER",
+      actorId: userId,
+      action: "intro.created",
+      targetType: "intro_message",
+      targetId: intro.id,
+    });
     return { intro, created: true, matched: Boolean(reciprocal) };
   }
 
   /** Проверка доступа к вступлению для получателя (для сценария accept в контроллере). */
-  async getForRecipient(userId: string, introId: string): Promise<IntroMessage> {
+  async getForRecipient(
+    userId: string,
+    introId: string,
+  ): Promise<IntroMessage> {
     const myProfileId = await this.myProfileId(userId);
-    const intro = await this.prisma.introMessage.findUnique({ where: { id: introId } });
-    if (!intro) throw notFound('Вступительное');
-    if (intro.toProfileId !== myProfileId) throw forbidden('Это не ваше входящее вступление', ErrorCodes.FORBIDDEN);
+    const intro = await this.prisma.introMessage.findUnique({
+      where: { id: introId },
+    });
+    if (!intro) throw notFound("Вступительное");
+    if (intro.toProfileId !== myProfileId)
+      throw forbidden("Это не ваше входящее вступление", ErrorCodes.FORBIDDEN);
     if (intro.status !== IntroMessageStatus.PENDING) {
-      throw badRequest(`Нельзя принять вступление со статусом ${intro.status}`, ErrorCodes.VALIDATION);
+      throw badRequest(
+        `Нельзя принять вступление со статусом ${intro.status}`,
+        ErrorCodes.VALIDATION,
+      );
     }
     return intro;
   }
@@ -206,29 +344,49 @@ export class IntroService {
   async markAccepted(introId: string): Promise<IntroMessage> {
     return this.prisma.introMessage.update({
       where: { id: introId },
-      data: { status: IntroMessageStatus.REPLIED, recipientDecidedAt: new Date(), repliedAt: new Date() },
+      data: {
+        status: IntroMessageStatus.REPLIED,
+        recipientDecidedAt: new Date(),
+        repliedAt: new Date(),
+      },
     });
   }
 
   /** Отклонить / проигнорировать / отметить. */
-  async decide(userId: string, introId: string, status: 'DECLINED' | 'IGNORED' | 'REPORTED' | 'BLOCKED'): Promise<IntroMessage> {
+  async decide(
+    userId: string,
+    introId: string,
+    status: "DECLINED" | "IGNORED" | "REPORTED" | "BLOCKED",
+  ): Promise<IntroMessage> {
     const myProfileId = await this.myProfileId(userId);
-    const intro = await this.prisma.introMessage.findUnique({ where: { id: introId } });
-    if (!intro) throw notFound('Вступительное');
-    if (intro.toProfileId !== myProfileId) throw forbidden('Это не ваше входящее вступление', ErrorCodes.FORBIDDEN);
-    const decidable: IntroMessageStatus[] = [IntroMessageStatus.PENDING, IntroMessageStatus.ACCEPTED_WAITING_RECIPIENT];
+    const intro = await this.prisma.introMessage.findUnique({
+      where: { id: introId },
+    });
+    if (!intro) throw notFound("Вступительное");
+    if (intro.toProfileId !== myProfileId)
+      throw forbidden("Это не ваше входящее вступление", ErrorCodes.FORBIDDEN);
+    const decidable: IntroMessageStatus[] = [
+      IntroMessageStatus.PENDING,
+      IntroMessageStatus.ACCEPTED_WAITING_RECIPIENT,
+    ];
     if (!decidable.includes(intro.status)) {
-      throw badRequest(`Нельзя изменить вступление со статусом ${intro.status}`, ErrorCodes.VALIDATION);
+      throw badRequest(
+        `Нельзя изменить вступление со статусом ${intro.status}`,
+        ErrorCodes.VALIDATION,
+      );
     }
     const updated = await this.prisma.introMessage.update({
       where: { id: intro.id },
-      data: { status: status as IntroMessageStatus, recipientDecidedAt: new Date() },
+      data: {
+        status: status as IntroMessageStatus,
+        recipientDecidedAt: new Date(),
+      },
     });
     await this.audit.log({
-      actorType: 'USER',
+      actorType: "USER",
       actorId: userId,
       action: `intro.${status.toLowerCase()}`,
-      targetType: 'intro_message',
+      targetType: "intro_message",
       targetId: intro.id,
     });
     return updated;
@@ -239,10 +397,18 @@ export class IntroService {
     const myProfileId = await this.myProfileId(userId);
     return this.prisma.introMessage.findMany({
       where: { toProfileId: myProfileId, ...(status ? { status } : {}) },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       take: limit,
       include: {
-        from: { select: { id: true, displayName: true, cityName: true, isVerified: true, mainPhotoId: true } },
+        from: {
+          select: {
+            id: true,
+            displayName: true,
+            cityName: true,
+            isVerified: true,
+            mainPhotoId: true,
+          },
+        },
       },
     });
   }
@@ -251,28 +417,46 @@ export class IntroService {
     const myProfileId = await this.myProfileId(userId);
     return this.prisma.introMessage.findMany({
       where: { fromProfileId: myProfileId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       take: limit,
-      select: { id: true, toProfileId: true, type: true, status: true, createdAt: true, repliedAt: true },
+      select: {
+        id: true,
+        toProfileId: true,
+        type: true,
+        status: true,
+        createdAt: true,
+        repliedAt: true,
+      },
     });
   }
 
   /** Получить медиа вступления (только получатель или отправитель). */
-  async readMedia(userId: string, introId: string): Promise<{ buffer: Buffer; mimeType: string }> {
+  async readMedia(
+    userId: string,
+    introId: string,
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
     const myProfileId = await this.myProfileId(userId);
-    const intro = await this.prisma.introMessage.findUnique({ where: { id: introId } });
-    if (!intro || !intro.storageKey) notFound('Медиа вступления');
-    if (intro!.fromProfileId !== myProfileId && intro!.toProfileId !== myProfileId) {
-      throw forbidden('Нет доступа к медиа', ErrorCodes.FORBIDDEN);
+    const intro = await this.prisma.introMessage.findUnique({
+      where: { id: introId },
+    });
+    if (!intro || !intro.storageKey) throw notFound("Медиа вступления");
+    if (
+      intro!.fromProfileId !== myProfileId &&
+      intro!.toProfileId !== myProfileId
+    ) {
+      throw forbidden("Нет доступа к медиа", ErrorCodes.FORBIDDEN);
     }
-    return { buffer: await this.storage.read(intro!.storageKey!), mimeType: intro!.mimeType ?? 'application/octet-stream' };
+    return {
+      buffer: await this.storage.read(intro!.storageKey!),
+      mimeType: intro!.mimeType ?? "application/octet-stream",
+    };
   }
 
   private detectAudio(buffer: Buffer): string | null {
     if (buffer.length < 12) return null;
-    if (buffer.subarray(0, 4).toString('ascii') === 'OggS') return 'audio/ogg';
-    if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') return 'audio/mp4';
-    if (buffer.subarray(0, 3).toString('ascii') === 'ID3') return 'audio/mpeg';
+    if (buffer.subarray(0, 4).toString("ascii") === "OggS") return "audio/ogg";
+    if (buffer.subarray(4, 8).toString("ascii") === "ftyp") return "audio/mp4";
+    if (buffer.subarray(0, 3).toString("ascii") === "ID3") return "audio/mpeg";
     return null;
   }
 }

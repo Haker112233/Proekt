@@ -1,7 +1,7 @@
-import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module';
-import { FavoritesController } from './favorites.controller';
-import { FavoritesService } from './favorites.service';
+import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module";
+import { FavoritesController } from "./favorites.controller";
+import { FavoritesService } from "./favorites.service";
 
 /**
  * FavoritesModule (Этап 7): избранное без уведомлений и без лайка.

@@ -1,11 +1,31 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { AccountStatus, GenderPreference, ProfileViewSource } from '@prisma/client';
-import { AuditService } from '../../common/audit/audit.service';
-import { ErrorCodes, badRequest, forbidden, notFound } from '../../common/errors/app-error';
-import { ageFromBirthDate, distanceKm, normalizeCity, roundDistance, zodiacFromBirthDate } from '../../common/utils/profile.util';
-import { PrismaService } from '../../prisma/prisma.service';
-import { DiscoveryQueryDto } from './dto/discovery.dto';
-import { CandidateInput, rankCandidates, RankedCandidate, ViewerContext } from './ranking';
+import { Injectable, Logger } from "@nestjs/common";
+import {
+  AccountStatus,
+  GenderPreference,
+  ProfileViewSource,
+} from "@prisma/client";
+import { AuditService } from "../../common/audit/audit.service";
+import {
+  ErrorCodes,
+  badRequest,
+  forbidden,
+  notFound,
+} from "../../common/errors/app-error";
+import {
+  ageFromBirthDate,
+  distanceKm,
+  normalizeCity,
+  roundDistance,
+  zodiacFromBirthDate,
+} from "../../common/utils/profile.util";
+import { PrismaService } from "../../prisma/prisma.service";
+import { DiscoveryQueryDto } from "./dto/discovery.dto";
+import {
+  CandidateInput,
+  rankCandidates,
+  RankedCandidate,
+  ViewerContext,
+} from "./ranking";
 
 /** Q8 (автономный dev-дефолт): старт 25 км, ×2 до 200 км при <10 анкетах, возврат к пропущенным за 7 дней. */
 export const START_RADIUS_KM = 25;
@@ -19,7 +39,7 @@ export interface FeedCard {
   profileId: string;
   displayName: string;
   age: number | null;
-  gender: 'MALE' | 'FEMALE';
+  gender: "MALE" | "FEMALE";
   cityName: string | null;
   bio: string | null;
   heightCm: number | null;
@@ -58,7 +78,22 @@ export class DiscoveryService {
     private readonly audit: AuditService,
   ) {}
 
-  private async viewerContext(userId: string): Promise<{ profileId: string; ctx: ViewerContext; pref: { maxDistanceKm: number | null; lookingForGender: GenderPreference; minAge: number | null; maxAge: number | null; cityNormalized: string | null; onlineOnly: boolean; verifiedOnly: boolean; hasPhotoOnly: boolean } }> {
+  private async viewerContext(
+    userId: string,
+  ): Promise<{
+    profileId: string;
+    ctx: ViewerContext;
+    pref: {
+      maxDistanceKm: number | null;
+      lookingForGender: GenderPreference;
+      minAge: number | null;
+      maxAge: number | null;
+      cityNormalized: string | null;
+      onlineOnly: boolean;
+      verifiedOnly: boolean;
+      hasPhotoOnly: boolean;
+    };
+  }> {
     const profile = await this.prisma.profile.findUnique({
       where: { userId },
       include: {
@@ -66,19 +101,25 @@ export class DiscoveryService {
         interests: { include: { interest: true } },
         goals: { include: { goal: true } },
         preferences: {
-          include: { interests: { include: { interest: true } }, goals: { include: { goal: true } } },
+          include: {
+            interests: { include: { interest: true } },
+            goals: { include: { goal: true } },
+          },
         },
       },
     });
-    if (!profile) throw badRequest('Сначала заполните анкету', ErrorCodes.VALIDATION);
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!profile)
+      throw badRequest("Сначала заполните анкету", ErrorCodes.VALIDATION);
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
 
     const likedByMe = await this.prisma.like.findMany({
-      where: { fromProfileId: profile.id, status: 'ACTIVE' },
+      where: { fromProfileId: profile.id, status: "ACTIVE" },
       select: { toProfileId: true },
     });
     const likedMe = await this.prisma.like.findMany({
-      where: { toProfileId: profile.id, status: 'ACTIVE' },
+      where: { toProfileId: profile.id, status: "ACTIVE" },
       select: { fromProfileId: true },
     });
 
@@ -96,7 +137,8 @@ export class DiscoveryService {
     void user;
     const pref = {
       maxDistanceKm: profile.preferences?.maxDistanceKm ?? null,
-      lookingForGender: profile.preferences?.lookingForGender ?? 'ANY' as GenderPreference,
+      lookingForGender:
+        profile.preferences?.lookingForGender ?? ("ANY" as GenderPreference),
       minAge: profile.preferences?.minAge ?? 18,
       maxAge: profile.preferences?.maxAge ?? 99,
       cityNormalized: profile.preferences?.cityNormalized ?? null,
@@ -117,31 +159,58 @@ export class DiscoveryService {
     const { profileId, ctx, pref } = await this.viewerContext(userId);
     const now = new Date();
     const onlineSince = new Date(now.getTime() - ONLINE_WINDOW_MIN * 60_000);
-    const skipSince = new Date(now.getTime() - SKIP_RESTORE_WINDOW_DAYS * 24 * 3600_000);
+    const skipSince = new Date(
+      now.getTime() - SKIP_RESTORE_WINDOW_DAYS * 24 * 3600_000,
+    );
 
     const genderFilter: GenderPreference = dto.gender ?? pref.lookingForGender;
     const minAge = dto.minAge ?? pref.minAge ?? 18;
     const maxAge = dto.maxAge ?? pref.maxAge ?? 99;
-    if (minAge > maxAge) throw badRequest('minAge больше maxAge', ErrorCodes.VALIDATION);
+    if (minAge > maxAge)
+      throw badRequest("minAge больше maxAge", ErrorCodes.VALIDATION);
     // Дата рождения для возрастного окна: birthDate ∈ (now-maxAge-1, now-minAge]
-    const birthUpper = new Date(Date.UTC(now.getUTCFullYear() - minAge, now.getUTCMonth(), now.getUTCDate() + 1));
+    const birthUpper = new Date(
+      Date.UTC(
+        now.getUTCFullYear() - minAge,
+        now.getUTCMonth(),
+        now.getUTCDate() + 1,
+      ),
+    );
     void birthUpper;
-    const oldestBirth = new Date(Date.UTC(now.getUTCFullYear() - maxAge - 1, now.getUTCMonth(), now.getUTCDate()));
-    const youngestBirth = new Date(Date.UTC(now.getUTCFullYear() - minAge, now.getUTCMonth(), now.getUTCDate()));
+    const oldestBirth = new Date(
+      Date.UTC(
+        now.getUTCFullYear() - maxAge - 1,
+        now.getUTCMonth(),
+        now.getUTCDate(),
+      ),
+    );
+    const youngestBirth = new Date(
+      Date.UTC(
+        now.getUTCFullYear() - minAge,
+        now.getUTCMonth(),
+        now.getUTCDate(),
+      ),
+    );
 
     const blockedLinks = await this.prisma.block.findMany({
-      where: { OR: [{ blockerProfileId: profileId }, { blockedProfileId: profileId }] },
+      where: {
+        OR: [{ blockerProfileId: profileId }, { blockedProfileId: profileId }],
+      },
       select: { blockerProfileId: true, blockedProfileId: true },
     });
     const excluded = new Set<string>();
     for (const b of blockedLinks) {
-      excluded.add(b.blockerProfileId === profileId ? b.blockedProfileId : b.blockerProfileId);
+      excluded.add(
+        b.blockerProfileId === profileId
+          ? b.blockedProfileId
+          : b.blockerProfileId,
+      );
     }
 
     // Просмотренные (в ленте) и активно пропущенные (7 дней) исключаются.
     const [viewedRows, skippedRows] = await Promise.all([
       this.prisma.profileView.findMany({
-        where: { viewerProfileId: profileId, source: 'DISCOVERY' },
+        where: { viewerProfileId: profileId, source: "DISCOVERY" },
         select: { viewedProfileId: true },
       }),
       this.prisma.discoverySkip.findMany({
@@ -156,14 +225,16 @@ export class DiscoveryService {
     const where = {
       userId: { not: userId },
       isPaused: false,
-      gender: genderFilter === 'ANY' ? undefined : genderFilter,
+      gender: genderFilter === "ANY" ? undefined : genderFilter,
       user: {
         status: AccountStatus.ACTIVE,
         birthDate: { not: null, lte: youngestBirth, gte: oldestBirth },
       },
       ...(dto.city ? { cityNormalized: normalizeCity(dto.city) } : {}),
-      ...(dto.onlineOnly ?? pref.onlineOnly ? { lastActiveAt: { gte: onlineSince } } : {}),
-      ...(dto.verifiedOnly ?? pref.verifiedOnly ? { isVerified: true } : {}),
+      ...((dto.onlineOnly ?? pref.onlineOnly)
+        ? { lastActiveAt: { gte: onlineSince } }
+        : {}),
+      ...((dto.verifiedOnly ?? pref.verifiedOnly) ? { isVerified: true } : {}),
     };
 
     const rows = await this.prisma.profile.findMany({
@@ -171,7 +242,7 @@ export class DiscoveryService {
       include: {
         user: { select: { birthDate: true } },
         location: true,
-        photos: { orderBy: { sortOrder: 'asc' }, select: { id: true } },
+        photos: { orderBy: { sortOrder: "asc" }, select: { id: true } },
         interests: { include: { interest: true } },
         goals: { include: { goal: true } },
       },
@@ -210,22 +281,42 @@ export class DiscoveryService {
     }
 
     // Радиус: старт 25 км; если анкет в радиусе < 10 — ×2 до 200 км с уведомлением клиенту.
-    const requestedRadius = dto.maxDistanceKm ?? pref.maxDistanceKm ?? START_RADIUS_KM;
+    const requestedRadius =
+      dto.maxDistanceKm ?? pref.maxDistanceKm ?? START_RADIUS_KM;
     let radiusKm = Math.min(requestedRadius, MAX_RADIUS_KM);
     const countWithin = (rk: number) =>
       candidates.filter((c) => {
-        if (ctx.latitude == null || ctx.longitude == null || c.latitude == null || c.longitude == null) {
+        if (
+          ctx.latitude == null ||
+          ctx.longitude == null ||
+          c.latitude == null ||
+          c.longitude == null
+        ) {
           // Без координат — считаем кандидата по городу (совпадение города = внутри радиуса).
-          return c.cityNormalized != null && c.cityNormalized === (dto.city ? normalizeCity(dto.city) : ctx.cityNormalized);
+          return (
+            c.cityNormalized != null &&
+            c.cityNormalized ===
+              (dto.city ? normalizeCity(dto.city) : ctx.cityNormalized)
+          );
         }
-        return distanceKm(ctx.latitude!, ctx.longitude!, c.latitude!, c.longitude!) <= rk;
+        return (
+          distanceKm(
+            ctx.latitude!,
+            ctx.longitude!,
+            c.latitude!,
+            c.longitude!,
+          ) <= rk
+        );
       }).length;
 
     let expanded = false;
     let notice: string | null = null;
     if (!dto.maxDistanceKm) {
       let within = countWithin(radiusKm);
-      while (within < MIN_CANDIDATES_BEFORE_EXPAND && radiusKm < MAX_RADIUS_KM) {
+      while (
+        within < MIN_CANDIDATES_BEFORE_EXPAND &&
+        radiusKm < MAX_RADIUS_KM
+      ) {
         radiusKm = Math.min(radiusKm * 2, MAX_RADIUS_KM);
         expanded = true;
         within = countWithin(radiusKm);
@@ -241,17 +332,33 @@ export class DiscoveryService {
     const withinRadius = cityOnlySearch
       ? candidates
       : candidates.filter((c) => {
-          if (!ctx.latitude || !ctx.longitude || c.latitude == null || c.longitude == null) {
-            return c.cityNormalized != null && c.cityNormalized === ctx.cityNormalized;
+          if (
+            !ctx.latitude ||
+            !ctx.longitude ||
+            c.latitude == null ||
+            c.longitude == null
+          ) {
+            return (
+              c.cityNormalized != null &&
+              c.cityNormalized === ctx.cityNormalized
+            );
           }
-          return distanceKm(ctx.latitude, ctx.longitude, c.latitude, c.longitude) <= radiusKm;
+          return (
+            distanceKm(ctx.latitude, ctx.longitude, c.latitude, c.longitude) <=
+            radiusKm
+          );
         });
 
     const ranked = rankCandidates(withinRadius, ctx, radiusKm, now);
-    const startIndex = dto.cursor ? Math.max(0, ranked.findIndex((r) => r.profileId === dto.cursor) + 1) : 0;
+    const startIndex = dto.cursor
+      ? Math.max(0, ranked.findIndex((r) => r.profileId === dto.cursor) + 1)
+      : 0;
     const limit = dto.limit ?? 20;
     const page = ranked.slice(startIndex, startIndex + limit);
-    const nextCursor = startIndex + limit < ranked.length ? page[page.length - 1]?.profileId ?? null : null;
+    const nextCursor =
+      startIndex + limit < ranked.length
+        ? (page[page.length - 1]?.profileId ?? null)
+        : null;
 
     const byId = new Map(rows.map((r) => [r.id, r]));
     const items: FeedCard[] = page.map((r) => {
@@ -291,19 +398,23 @@ export class DiscoveryService {
   }
 
   /** Карточка полной анкеты по id — без телефона/email/точных координат. */
-  async profileCard(userId: string, targetProfileId: string): Promise<FeedCard> {
+  async profileCard(
+    userId: string,
+    targetProfileId: string,
+  ): Promise<FeedCard> {
     const { profileId, ctx } = await this.viewerContext(userId);
     const row = await this.prisma.profile.findUnique({
       where: { id: targetProfileId },
       include: {
         user: { select: { birthDate: true, status: true } },
         location: true,
-        photos: { orderBy: { sortOrder: 'asc' }, select: { id: true } },
+        photos: { orderBy: { sortOrder: "asc" }, select: { id: true } },
         interests: { include: { interest: true } },
         goals: { include: { goal: true } },
       },
     });
-    if (!row || row.user.status !== AccountStatus.ACTIVE || row.isPaused) notFound('Анкета');
+    if (!row || row.user.status !== AccountStatus.ACTIVE || row.isPaused)
+      throw notFound("Анкета");
     const blocked = await this.prisma.block.findFirst({
       where: {
         OR: [
@@ -312,7 +423,7 @@ export class DiscoveryService {
         ],
       },
     });
-    if (blocked) notFound('Анкета');
+    if (blocked) throw notFound("Анкета");
     const card = this.toCard(
       {
         ...row!,
@@ -323,28 +434,44 @@ export class DiscoveryService {
       { latitude: ctx.latitude, longitude: ctx.longitude },
     );
     // Просмотр по открытию профиля фиксируется отдельно от выдачи.
-    await this.prisma.profileView.create({
-      data: { viewerProfileId: profileId, viewedProfileId: targetProfileId, source: ProfileViewSource.PROFILE_OPEN },
-    }).catch(() => undefined);
+    await this.prisma.profileView
+      .create({
+        data: {
+          viewerProfileId: profileId,
+          viewedProfileId: targetProfileId,
+          source: ProfileViewSource.PROFILE_OPEN,
+        },
+      })
+      .catch(() => undefined);
     return card;
   }
 
   /** Пропуск (свайп влево/дизлайк): скрывает анкету на 7 дней. */
-  async skip(userId: string, targetProfileId: string): Promise<{ skipped: boolean }> {
+  async skip(
+    userId: string,
+    targetProfileId: string,
+  ): Promise<{ skipped: boolean }> {
     const { profileId } = await this.viewerContext(userId);
-    if (targetProfileId === profileId) throw badRequest('Нельзя пропустить собственную анкету', ErrorCodes.VALIDATION);
-    const target = await this.prisma.profile.findUnique({ where: { id: targetProfileId }, select: { id: true } });
-    if (!target) notFound('Анкета');
+    if (targetProfileId === profileId)
+      throw badRequest(
+        "Нельзя пропустить собственную анкету",
+        ErrorCodes.VALIDATION,
+      );
+    const target = await this.prisma.profile.findUnique({
+      where: { id: targetProfileId },
+      select: { id: true },
+    });
+    if (!target) throw notFound("Анкета");
     await this.prisma.discoverySkip.upsert({
       where: { profileId_targetProfileId: { profileId, targetProfileId } },
       create: { profileId, targetProfileId },
       update: { createdAt: new Date() },
     });
     await this.audit.log({
-      actorType: 'USER',
+      actorType: "USER",
       actorId: userId,
-      action: 'discovery.skip',
-      targetType: 'profile',
+      action: "discovery.skip",
+      targetType: "profile",
       targetId: targetProfileId,
     });
     return { skipped: true };
@@ -353,26 +480,48 @@ export class DiscoveryService {
   /** Возврат к пропущенным: снимаем пропуски младше 7 дней (доступно из ленты/истории). */
   async restoreSkipped(userId: string): Promise<{ restored: number }> {
     const { profileId } = await this.viewerContext(userId);
-    const since = new Date(Date.now() - SKIP_RESTORE_WINDOW_DAYS * 24 * 3600_000);
-    const res = await this.prisma.discoverySkip.deleteMany({ where: { profileId, createdAt: { gte: since } } });
-    await this.audit.log({ actorType: 'USER', actorId: userId, action: 'discovery.skip_restored', metadata: { count: res.count } });
+    const since = new Date(
+      Date.now() - SKIP_RESTORE_WINDOW_DAYS * 24 * 3600_000,
+    );
+    const res = await this.prisma.discoverySkip.deleteMany({
+      where: { profileId, createdAt: { gte: since } },
+    });
+    await this.audit.log({
+      actorType: "USER",
+      actorId: userId,
+      action: "discovery.skip_restored",
+      metadata: { count: res.count },
+    });
     return { restored: res.count };
   }
 
   /** Явная фиксация просмотра анкеты (открытие по тапу). */
-  async trackView(userId: string, targetProfileId: string, source: ProfileViewSource = 'PROFILE_OPEN'): Promise<void> {
+  async trackView(
+    userId: string,
+    targetProfileId: string,
+    source: ProfileViewSource = "PROFILE_OPEN",
+  ): Promise<void> {
     const { profileId } = await this.viewerContext(userId);
     if (profileId === targetProfileId) return;
-    const exists = await this.prisma.profile.findUnique({ where: { id: targetProfileId }, select: { id: true } });
-    if (!exists) notFound('Анкета');
-    await this.prisma.profileView.create({ data: { viewerProfileId: profileId, viewedProfileId: targetProfileId, source } });
+    const exists = await this.prisma.profile.findUnique({
+      where: { id: targetProfileId },
+      select: { id: true },
+    });
+    if (!exists) throw notFound("Анкета");
+    await this.prisma.profileView.create({
+      data: {
+        viewerProfileId: profileId,
+        viewedProfileId: targetProfileId,
+        source,
+      },
+    });
   }
 
   private toCard(
     row: {
       id: string;
       displayName: string;
-      gender: 'MALE' | 'FEMALE';
+      gender: "MALE" | "FEMALE";
       cityName: string | null;
       bio: string | null;
       heightCm: number | null;
@@ -399,8 +548,21 @@ export class DiscoveryService {
     let distance: number | null = null;
     if (overrideDistanceKm !== undefined) {
       distance = overrideDistanceKm;
-    } else if (viewer && viewer.latitude != null && viewer.longitude != null && row.latitude != null && row.longitude != null) {
-      distance = roundDistance(distanceKm(viewer.latitude, viewer.longitude, row.latitude, row.longitude));
+    } else if (
+      viewer &&
+      viewer.latitude != null &&
+      viewer.longitude != null &&
+      row.latitude != null &&
+      row.longitude != null
+    ) {
+      distance = roundDistance(
+        distanceKm(
+          viewer.latitude,
+          viewer.longitude,
+          row.latitude,
+          row.longitude,
+        ),
+      );
     }
     return {
       profileId: row.id,
@@ -413,11 +575,15 @@ export class DiscoveryService {
       education: row.education,
       work: row.work,
       maritalStatus: row.maritalStatus,
-      zodiac: row.zodiacCode ?? (row.user.birthDate ? zodiacFromBirthDate(row.user.birthDate) : null),
+      zodiac:
+        row.zodiacCode ??
+        (row.user.birthDate ? zodiacFromBirthDate(row.user.birthDate) : null),
       isVerified: row.isVerified,
       completeness: row.completeness,
       distanceKm: distance,
-      isOnline: row.lastActiveAt.getTime() >= now.getTime() - ONLINE_WINDOW_MIN * 60_000,
+      isOnline:
+        row.lastActiveAt.getTime() >=
+        now.getTime() - ONLINE_WINDOW_MIN * 60_000,
       mainPhotoId: row.mainPhotoId,
       photoIds: row.photos.map((p) => p.id),
       interests: row.interests.map((i) => i.interest.code),
@@ -429,6 +595,7 @@ export class DiscoveryService {
   /** Проверка: пользователь не заблокирован.
    * (Заблокированные и так не проходят SQL-фильтр по status, этот хелпер — для явных проверок.) */
   assertNotBlocked(status: AccountStatus): void {
-    if (status === AccountStatus.BLOCKED) throw forbidden('Аккаунт заблокирован', ErrorCodes.ACCOUNT_BLOCKED);
+    if (status === AccountStatus.BLOCKED)
+      throw forbidden("Аккаунт заблокирован", ErrorCodes.ACCOUNT_BLOCKED);
   }
 }

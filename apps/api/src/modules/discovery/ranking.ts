@@ -1,9 +1,9 @@
-import { distanceKm, roundDistance } from '../../common/utils/profile.util';
+import { distanceKm, roundDistance } from "../../common/utils/profile.util";
 
 export interface CandidateInput {
   profileId: string;
   birthDate: Date | null;
-  gender: 'MALE' | 'FEMALE';
+  gender: "MALE" | "FEMALE";
   latitude: number | null;
   longitude: number | null;
   cityNormalized: string | null;
@@ -17,7 +17,7 @@ export interface CandidateInput {
 
 export interface ViewerContext {
   profileId: string;
-  gender: 'MALE' | 'FEMALE';
+  gender: "MALE" | "FEMALE";
   latitude: number | null;
   longitude: number | null;
   cityNormalized: string | null;
@@ -53,7 +53,10 @@ export const RANKING_WEIGHTS = {
 const ACTIVITY_HALF_LIFE_HOURS = 72;
 
 function activityScore(lastActiveAt: Date, now: Date): number {
-  const hours = Math.max(0, (now.getTime() - lastActiveAt.getTime()) / 3_600_000);
+  const hours = Math.max(
+    0,
+    (now.getTime() - lastActiveAt.getTime()) / 3_600_000,
+  );
   // Экспоненциальное затухание: свежие намного выше.
   return Math.exp(-hours / ACTIVITY_HALF_LIFE_HOURS);
 }
@@ -72,22 +75,51 @@ function jaccard(a: string[], b: string[]): number {
  * Ранжирование: детерминированное на сервере, без точных координат в выдаче.
  * Расстояние нормируется по радиусу: внутри радиуса — линейно, вне — 0 (кандидат уже отфильтрован).
  */
-export function scoreCandidate(c: CandidateInput, viewer: ViewerContext, radiusKm: number, now = new Date()): RankedCandidate {
+export function scoreCandidate(
+  c: CandidateInput,
+  viewer: ViewerContext,
+  radiusKm: number,
+  now = new Date(),
+): RankedCandidate {
   let distance: number | null = null;
-  if (viewer.latitude != null && viewer.longitude != null && c.latitude != null && c.longitude != null) {
-    distance = distanceKm(viewer.latitude, viewer.longitude, c.latitude, c.longitude);
+  if (
+    viewer.latitude != null &&
+    viewer.longitude != null &&
+    c.latitude != null &&
+    c.longitude != null
+  ) {
+    distance = distanceKm(
+      viewer.latitude,
+      viewer.longitude,
+      c.latitude,
+      c.longitude,
+    );
   }
   const distancePart =
-    distance == null ? (c.cityNormalized && c.cityNormalized === viewer.cityNormalized ? 0.6 : 0.2) : Math.max(0, 1 - distance / Math.max(radiusKm, 1));
+    distance == null
+      ? c.cityNormalized && c.cityNormalized === viewer.cityNormalized
+        ? 0.6
+        : 0.2
+      : Math.max(0, 1 - distance / Math.max(radiusKm, 1));
 
   const interestsPart = jaccard(c.interestCodes, viewer.interestCodes);
   const goalsPart = jaccard(c.goalCodes, viewer.goalCodes);
   const activityPart = activityScore(c.lastActiveAt, now);
   // Взаимность: лайк в обе стороны / лайк кандидата зрителю / лайк зрителя кандидату.
-  const mutualLike = viewer.likedByProfileIds.has(c.profileId) && viewer.likedProfileIds.has(c.profileId);
-  const mutualPart = mutualLike ? 1 : viewer.likedByProfileIds.has(c.profileId) || viewer.likedProfileIds.has(c.profileId) ? 0.5 : 0;
+  const mutualLike =
+    viewer.likedByProfileIds.has(c.profileId) &&
+    viewer.likedProfileIds.has(c.profileId);
+  const mutualPart = mutualLike
+    ? 1
+    : viewer.likedByProfileIds.has(c.profileId) ||
+        viewer.likedProfileIds.has(c.profileId)
+      ? 0.5
+      : 0;
   // Качество анкеты — мягкий сигнал: заполненность + наличие фото + верификация.
-  const qualityPart = Math.min(1, c.completeness / 100) * 0.5 + (c.photoCount > 0 ? 0.3 : 0) + (c.isVerified ? 0.2 : 0);
+  const qualityPart =
+    Math.min(1, c.completeness / 100) * 0.5 +
+    (c.photoCount > 0 ? 0.3 : 0) +
+    (c.isVerified ? 0.2 : 0);
 
   const scoreParts = {
     distance: RANKING_WEIGHTS.distance * distancePart,
@@ -114,8 +146,12 @@ export function rankCandidates(
   radiusKm: number,
   now = new Date(),
 ): RankedCandidate[] {
-  return candidates
-    .map((c) => scoreCandidate(c, viewer, radiusKm, now))
-    // Тай-брейк по id — стабильный порядок выдачи между запросами.
-    .sort((a, b) => b.score - a.score || a.profileId.localeCompare(b.profileId));
+  return (
+    candidates
+      .map((c) => scoreCandidate(c, viewer, radiusKm, now))
+      // Тай-брейк по id — стабильный порядок выдачи между запросами.
+      .sort(
+        (a, b) => b.score - a.score || a.profileId.localeCompare(b.profileId),
+      )
+  );
 }

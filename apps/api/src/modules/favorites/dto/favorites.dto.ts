@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class AddFavoriteDto {
   @IsString()
@@ -12,8 +12,8 @@ export class FavoriteListQueryDto {
   query?: string;
 
   @IsOptional()
-  @IsIn(['added_desc', 'added_asc', 'name', 'age', 'activity'])
-  sort?: 'added_desc' | 'added_asc' | 'name' | 'age' | 'activity';
+  @IsIn(["added_desc", "added_asc", "name", "age", "activity"])
+  sort?: "added_desc" | "added_asc" | "name" | "age" | "activity";
 
   @IsOptional()
   @IsString()

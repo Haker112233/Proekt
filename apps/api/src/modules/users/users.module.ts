@@ -4,6 +4,8 @@ import { MediaModule } from "../media/media.module";
 import { PasswordServiceModule } from "../auth/password.service.module";
 import { AccountDeletionController } from "./account-deletion.controller";
 import { AccountDeletionService } from "./account-deletion.service";
+import { BlocksController } from "./blocks.controller";
+import { BlocksService } from "./blocks.service";
 
 /**
  * Модуль пользователя: удаление аккаунта с окном восстановления (право субъекта ПДн
@@ -14,8 +16,8 @@ import { AccountDeletionService } from "./account-deletion.service";
  */
 @Module({
   imports: [MediaModule, PasswordServiceModule, JwtModule.register({})],
-  controllers: [AccountDeletionController],
-  providers: [AccountDeletionService],
-  exports: [AccountDeletionService],
+  controllers: [AccountDeletionController, BlocksController],
+  providers: [AccountDeletionService, BlocksService],
+  exports: [AccountDeletionService, BlocksService],
 })
 export class UsersModule {}

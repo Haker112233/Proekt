@@ -1,7 +1,17 @@
-import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import { GenderPreference, GoalCode } from '@prisma/client';
-import { IsCityName } from '../../profiles/dto/validators';
+import { Type } from "class-transformer";
+import {
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from "class-validator";
+import { GenderPreference, GoalCode } from "@prisma/client";
+import { IsCityName } from "../../profiles/dto/validators";
 
 export class DiscoveryQueryDto {
   /** Сколько карточек вернуть (по умолчанию 20, максимум 50). */
@@ -82,6 +92,6 @@ export class TrackViewDto {
   profileId!: string;
 
   @IsOptional()
-  @IsEnum(['DISCOVERY', 'SEARCH', 'PROFILE_OPEN', 'FAVORITES'])
-  source?: 'DISCOVERY' | 'SEARCH' | 'PROFILE_OPEN' | 'FAVORITES';
+  @IsEnum(["DISCOVERY", "SEARCH", "PROFILE_OPEN", "FAVORITES"])
+  source?: "DISCOVERY" | "SEARCH" | "PROFILE_OPEN" | "FAVORITES";
 }

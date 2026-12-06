@@ -36,10 +36,20 @@ struct ChatDetailView: View {
                     } label: { Image(systemName: "phone.fill") }
                         .disabled(!model.consents.canCall)
                         .accessibilityLabel(model.consents.canCall ? "Позвонить" : "Звонок недоступен: нужно согласие обоих")
-                    Button {
-                        Task { await model.toggleMute() }
-                    } label: { Image(systemName: model.isMuted ? "bell.slash.fill" : "bell.fill") }
-                        .accessibilityLabel(model.isMuted ? "Включить уведомления" : "Выключить уведомления")
+                    Menu {
+                        Button {
+                            Task { await model.toggleMute() }
+                        } label: { Label(model.isMuted ? "Включить уведомления" : "Выключить уведомления", systemImage: model.isMuted ? "bell.fill" : "bell.slash.fill") }
+                        Button(role: .destructive) {
+                            model.showBlockConfirm = true
+                        } label: { Label("Заблокировать", systemImage: "hand.raised.fill") }
+                        Button(role: .destructive) {
+                            model.showReportSheet = true
+                        } label: { Label("Пожаловаться", systemImage: "flag") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .accessibilityLabel("Действия")
+                    }
                 }
             }
         }
@@ -52,6 +62,21 @@ struct ChatDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.callAlertText)
+        }
+        .confirmationDialog("Заблокировать пользователя?", isPresented: $model.showBlockConfirm, titleVisibility: .visible) {
+            Button("Заблокировать", role: .destructive) {
+                Task { await model.blockPeer() }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Вы больше не увидите друг друга в ленте, переписка станет недоступна обеим сторонам.")
+        }
+        .sheet(isPresented: $model.showReportSheet) {
+            ReportSheet(targetProfileId: chat.peer.profileId, peerName: chat.peer.displayName) { outcome in
+                model.showReportSheet = false
+                model.callAlertText = outcome
+                model.showCallAlert = true
+            }
         }
         .sheet(item: $model.activeCall) { call in
             CallView(call: call)
@@ -168,6 +193,8 @@ final class ChatViewModel: ObservableObject {
     @Published var showCallAlert = false
     @Published var callAlertText = ""
     @Published var activeCall: StartCallResult?
+    @Published var showBlockConfirm = false
+    @Published var showReportSheet = false
 
     private var nextCursor: String?
     private var subscriptionIds: [UUID] = []
@@ -232,6 +259,21 @@ final class ChatViewModel: ObservableObject {
         guard now.timeIntervalSince(lastTypingSent) > 1.5 else { return }
         lastTypingSent = now
         RealtimeClient.shared.send("chat.typing", payload: ["chatId": chatId])
+    }
+
+    /// Блокировка собеседника (App Store: механизм блокировки обязателен для UGC).
+    func blockPeer() async {
+        struct Body: Encodable { let profileId: String }
+        struct Ok: Decodable { let blocked: Bool }
+        guard !myProfileId.isEmpty else { return }
+        do {
+            let result: Ok = try await APIClient.shared.post("/blocks", body: Body(profileId: chat.peer.profileId))
+            callAlertText = result.blocked ? "Пользователь заблокирован. Переписка закрыта." : "Не удалось заблокировать."
+            showCallAlert = true
+        } catch {
+            callAlertText = "Не удалось заблокировать. Попробуйте позже."
+            showCallAlert = true
+        }
     }
 
     func toggleMute() async {

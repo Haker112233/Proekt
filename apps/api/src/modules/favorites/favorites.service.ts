@@ -1,11 +1,20 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { AuditService } from '../../common/audit/audit.service';
-import { ErrorCodes, badRequest, notFound } from '../../common/errors/app-error';
-import { ageFromBirthDate, distanceKm, roundDistance } from '../../common/utils/profile.util';
-import { PrismaService } from '../../prisma/prisma.service';
+import { Injectable, Logger } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { AuditService } from "../../common/audit/audit.service";
+import {
+  ErrorCodes,
+  badRequest,
+  notFound,
+} from "../../common/errors/app-error";
+import {
+  ageFromBirthDate,
+  distanceKm,
+  roundDistance,
+} from "../../common/utils/profile.util";
+import { PrismaService } from "../../prisma/prisma.service";
 
-export type FavoritesSort = 'added_desc' | 'added_asc' | 'name' | 'age' | 'activity';
+export type FavoritesSort =
+  "added_desc" | "added_asc" | "name" | "age" | "activity";
 
 export interface FavoriteCard {
   favoriteId: string;
@@ -40,15 +49,26 @@ export class FavoritesService {
       where: { userId },
       include: { location: true },
     });
-    if (!profile) throw badRequest('Сначала заполните анкету', ErrorCodes.VALIDATION);
+    if (!profile)
+      throw badRequest("Сначала заполните анкету", ErrorCodes.VALIDATION);
     return profile;
   }
 
-  async add(userId: string, targetProfileId: string): Promise<{ favoriteId: string; alreadyExists: boolean }> {
+  async add(
+    userId: string,
+    targetProfileId: string,
+  ): Promise<{ favoriteId: string; alreadyExists: boolean }> {
     const me = await this.myProfile(userId);
-    if (me.id === targetProfileId) throw badRequest('Нельзя добавить в избранное себя', ErrorCodes.VALIDATION);
-    const target = await this.prisma.profile.findUnique({ where: { id: targetProfileId }, include: { user: { select: { status: true } } } });
-    if (!target || target.user.status !== 'ACTIVE') notFound('Анкета');
+    if (me.id === targetProfileId)
+      throw badRequest(
+        "Нельзя добавить в избранное себя",
+        ErrorCodes.VALIDATION,
+      );
+    const target = await this.prisma.profile.findUnique({
+      where: { id: targetProfileId },
+      include: { user: { select: { status: true } } },
+    });
+    if (!target || target.user.status !== "ACTIVE") throw notFound("Анкета");
     const blocked = await this.prisma.block.findFirst({
       where: {
         OR: [
@@ -57,25 +77,33 @@ export class FavoritesService {
         ],
       },
     });
-    if (blocked) notFound('Анкета');
+    if (blocked) throw notFound("Анкета");
 
     try {
       const fav = await this.prisma.favorite.create({
         data: { profileId: me.id, favoriteProfileId: targetProfileId },
       });
       await this.audit.log({
-        actorType: 'USER',
+        actorType: "USER",
         actorId: userId,
-        action: 'favorite.added',
-        targetType: 'profile',
+        action: "favorite.added",
+        targetType: "profile",
         targetId: targetProfileId,
       });
       // ВАЖНО: уведомление владельцу НЕ отправляется — это требование ТЗ (проверено e2e).
       return { favoriteId: fav.id, alreadyExists: false };
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
         const existing = await this.prisma.favorite.findUniqueOrThrow({
-          where: { profileId_favoriteProfileId: { profileId: me.id, favoriteProfileId: targetProfileId } },
+          where: {
+            profileId_favoriteProfileId: {
+              profileId: me.id,
+              favoriteProfileId: targetProfileId,
+            },
+          },
         });
         return { favoriteId: existing.id, alreadyExists: true };
       }
@@ -83,30 +111,48 @@ export class FavoritesService {
     }
   }
 
-  async remove(userId: string, targetProfileId: string): Promise<{ removed: boolean }> {
+  async remove(
+    userId: string,
+    targetProfileId: string,
+  ): Promise<{ removed: boolean }> {
     const me = await this.myProfile(userId);
     const res = await this.prisma.favorite.deleteMany({
       where: { profileId: me.id, favoriteProfileId: targetProfileId },
     });
-    if (res.count === 0) throw notFound('Избранное');
+    if (res.count === 0) throw notFound("Избранное");
     return { removed: true };
   }
 
-  async removeById(userId: string, favoriteId: string): Promise<{ removed: boolean }> {
+  async removeById(
+    userId: string,
+    favoriteId: string,
+  ): Promise<{ removed: boolean }> {
     const me = await this.myProfile(userId);
-    const res = await this.prisma.favorite.deleteMany({ where: { id: favoriteId, profileId: me.id } });
-    if (res.count === 0) throw notFound('Избранное');
+    const res = await this.prisma.favorite.deleteMany({
+      where: { id: favoriteId, profileId: me.id },
+    });
+    if (res.count === 0) throw notFound("Избранное");
     return { removed: true };
   }
 
   /** Список с поиском и сортировкой (порядок применяется на сервере). */
   async list(
     userId: string,
-    options: { query?: string; sort?: FavoritesSort; cursor?: string; limit?: number },
-  ): Promise<{ items: FavoriteCard[]; nextCursor: string | null; total: number; sort: FavoritesSort }> {
+    options: {
+      query?: string;
+      sort?: FavoritesSort;
+      cursor?: string;
+      limit?: number;
+    },
+  ): Promise<{
+    items: FavoriteCard[];
+    nextCursor: string | null;
+    total: number;
+    sort: FavoritesSort;
+  }> {
     const me = await this.myProfile(userId);
     const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
-    const sort: FavoritesSort = options.sort ?? 'added_desc';
+    const sort: FavoritesSort = options.sort ?? "added_desc";
 
     const where: Prisma.FavoriteWhereInput = {
       profileId: me.id,
@@ -114,8 +160,18 @@ export class FavoritesService {
         ? {
             favorite: {
               OR: [
-                { displayName: { contains: options.query.trim(), mode: 'insensitive' } },
-                { cityName: { contains: options.query.trim(), mode: 'insensitive' } },
+                {
+                  displayName: {
+                    contains: options.query.trim(),
+                    mode: "insensitive",
+                  },
+                },
+                {
+                  cityName: {
+                    contains: options.query.trim(),
+                    mode: "insensitive",
+                  },
+                },
               ],
             },
           }
@@ -123,15 +179,15 @@ export class FavoritesService {
     };
 
     const orderBy: Prisma.FavoriteOrderByWithRelationInput[] =
-      sort === 'added_asc'
-        ? [{ createdAt: 'asc' }, { id: 'asc' }]
-        : sort === 'name'
-          ? [{ favorite: { displayName: 'asc' } }, { id: 'asc' }]
-          : sort === 'age'
-            ? [{ favorite: { user: { birthDate: 'desc' } } }, { id: 'asc' }]
-            : sort === 'activity'
-              ? [{ favorite: { lastActiveAt: 'desc' } }, { id: 'asc' }]
-              : [{ createdAt: 'desc' }, { id: 'desc' }];
+      sort === "added_asc"
+        ? [{ createdAt: "asc" }, { id: "asc" }]
+        : sort === "name"
+          ? [{ favorite: { displayName: "asc" } }, { id: "asc" }]
+          : sort === "age"
+            ? [{ favorite: { user: { birthDate: "desc" } } }, { id: "asc" }]
+            : sort === "activity"
+              ? [{ favorite: { lastActiveAt: "desc" } }, { id: "asc" }]
+              : [{ createdAt: "desc" }, { id: "desc" }];
 
     const rows = await this.prisma.favorite.findMany({
       where,
@@ -153,15 +209,22 @@ export class FavoritesService {
     const myLng = me.location ? Number(me.location.longitude) : null;
 
     const items: FavoriteCard[] = page.map((r) => {
-      const lat = r.favorite.location ? Number(r.favorite.location.latitude) : null;
-      const lng = r.favorite.location ? Number(r.favorite.location.longitude) : null;
+      const lat = r.favorite.location
+        ? Number(r.favorite.location.latitude)
+        : null;
+      const lng = r.favorite.location
+        ? Number(r.favorite.location.longitude)
+        : null;
       return {
         favoriteId: r.id,
         profileId: r.favoriteProfileId,
         displayName: r.favorite.displayName,
         age: ageFromBirthDate(r.favorite.user.birthDate),
         cityName: r.favorite.cityName,
-        distanceKm: myLat != null && myLng != null && lat != null && lng != null ? roundDistance(distanceKm(myLat, myLng, lat, lng)) : null,
+        distanceKm:
+          myLat != null && myLng != null && lat != null && lng != null
+            ? roundDistance(distanceKm(myLat, myLng, lat, lng))
+            : null,
         mainPhotoId: r.favorite.mainPhotoId,
         isVerified: r.favorite.isVerified,
         isOnline: r.favorite.lastActiveAt.getTime() >= Date.now() - 10 * 60_000,
