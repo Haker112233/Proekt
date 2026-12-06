@@ -36,14 +36,14 @@ final class AIReportAdvisor {
 
     func analyze(_ report: Report) async throws -> Suggestion {
         guard !AdminSettings.aiToken.isEmpty, let endpoint = AdminSettings.aiEndpoint else {
-            return localAdvice(for: report)
+            return Self.localAdvice(for: report)
         }
         let prompt = Self.prompt(for: report)
         let content = try await send(messages: [
             ["role": "system", "content": Self.systemPrompt],
             ["role": "user", "content": prompt]
         ])
-        return Self.parse(content) ?? localAdvice(for: report)
+        return Self.parse(content) ?? Self.localAdvice(for: report)
     }
 
     /// Проверка ключа: короткий запрос «ответь одним словом».
