@@ -186,9 +186,21 @@ function renderAuth(errorText = "") {
       <div class="brand">
         <div class="brand-mark">${ICON.heart.replace('fill="currentColor"', 'fill="#fff"')}</div>
         <h1>LoveFace</h1>
-        <p>Демо-стенд: всё работает на тестовых данных.<br/>Настоящие SMS и платежи отключены.</p>
+        <p>Знакомства 18+. На этом стенде людей выдуманные, а всё остальное — по-настоящему.</p>
       </div>
       ${errorText ? `<div class="error">${esc(errorText)}</div>` : ""}
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth-tab="login">Вход</button>
+        <button class="auth-tab" data-auth-tab="register">Регистрация</button>
+      </div>
+      <div id="auth-pane"></div>
+      <p class="hint" style="text-align:center">
+        Хотите просто посмотреть? Слева демо-кнопка — без регистрации.
+      </p>
+    </div>`;
+
+  const renderLoginPane = () => {
+    $("#auth-pane").innerHTML = `
       <form class="card" id="login-form">
         <div class="field">
           <label for="email">Эл. почта</label>
@@ -200,24 +212,105 @@ function renderAuth(errorText = "") {
         </div>
         <button class="btn btn-primary btn-wide" type="submit">Войти</button>
       </form>
-      <div class="demo-box">
+      <div class="demo-box" style="margin-top:12px">
         <div>
           <div style="font-weight:650">Демо-аккаунт</div>
-          <div class="hint">demo@loveface.test · DemoPass123!</div>
+          <div class="hint">demo@loveface.test</div>
         </div>
         <button class="btn btn-ghost" id="quick-login">Войти как демо</button>
-      </div>
-      <p class="hint" style="text-align:center">
-        Анкеты девушек и парней, лайки, мэтчи, чаты, верификация и приватность —
-        всё настоящее, но на выдуманных людях.
-      </p>
-    </div>`;
+      </div>`;
+    $("#login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await login($("#email").value.trim(), $("#password").value);
+    });
+    $("#quick-login").addEventListener("click", () => login("demo@loveface.test", "DemoPass123!"));
+  };
 
-  $("#login-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    await login($("#email").value.trim(), $("#password").value);
-  });
-  $("#quick-login").addEventListener("click", () => login("demo@loveface.test", "DemoPass123!"));
+  const renderRegisterPane = () => {
+    $("#auth-pane").innerHTML = `
+      <form class="card" id="register-form">
+        <div class="field">
+          <label for="reg-email">Эл. почта</label>
+          <input class="input" id="reg-email" type="email" placeholder="you@example.com" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="reg-password">Пароль (от 8 символов)</label>
+          <input class="input" id="reg-password" type="password" minlength="8" autocomplete="new-password" required />
+        </div>
+        <div class="field">
+          <label for="reg-phone">Телефон</label>
+          <div style="display:flex;gap:8px">
+            <input class="input" id="reg-phone" type="tel" placeholder="+79990000000" autocomplete="tel" required />
+            <button class="btn btn-ghost" type="button" id="reg-send-code" style="white-space:nowrap">Получить код</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="reg-code">Код из SMS</label>
+          <input class="input" id="reg-code" inputmode="numeric" placeholder="6 цифр" maxlength="6" required />
+          <div class="hint" id="reg-code-hint"></div>
+        </div>
+        <div class="field">
+          <label for="reg-birth">Дата рождения (18+)</label>
+          <input class="input" id="reg-birth" type="date" required />
+        </div>
+        <button class="btn btn-primary btn-wide" type="submit">Создать аккаунт</button>
+      </form>
+      <p class="hint" style="margin-top:10px">
+        Дальше заполните анкету, добавьте фото и опубликуйте — так же, как в приложении.
+      </p>`;
+    $("#reg-send-code").addEventListener("click", async () => {
+      const phone = $("#reg-phone").value.trim();
+      if (!phone) return toast("Введите телефон");
+      try {
+        const result = await rawRequest("/auth/phone/request-code", {
+          method: "POST",
+          body: { phone, purpose: "REGISTRATION" },
+          auth: false,
+        });
+        // Демо-стенд работает с dev-адаптером SMS: код приходит в ответе, реальная SMS не уходит.
+        $("#reg-code-hint").textContent = result.devCode
+          ? `Демо-стенд: SMS не отправляется, код — ${result.devCode}`
+          : "Код отправлен";
+        if (result.devCode) $("#reg-code").value = result.devCode;
+      } catch (error) {
+        toast(error.code === "RATE_LIMITED" ? "Код уже отправлен недавно, подождите" : error.message);
+      }
+    });
+    $("#register-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const submit = $("#register-form button[type=submit]");
+      submit.disabled = true;
+      submit.textContent = "Создаём…";
+      try {
+        const result = await rawRequest("/auth/register/email", {
+          method: "POST",
+          auth: false,
+          body: {
+            email: $("#reg-email").value.trim(),
+            password: $("#reg-password").value,
+            phone: $("#reg-phone").value.trim(),
+            phoneCode: $("#reg-code").value.trim(),
+            birthDate: $("#reg-birth").value,
+          },
+        });
+        setTokens(result.tokens);
+        await boot();
+      } catch (error) {
+        toast(error.message);
+        submit.disabled = false;
+        submit.textContent = "Создать аккаунт";
+      }
+    });
+  };
+
+  for (const tab of appEl.querySelectorAll(".auth-tab")) {
+    tab.addEventListener("click", () => {
+      for (const other of appEl.querySelectorAll(".auth-tab")) other.classList.toggle("active", other === tab);
+      if (tab.dataset.authTab === "login") renderLoginPane();
+      else renderRegisterPane();
+    });
+  }
+  renderLoginPane();
 }
 
 async function login(email, password) {
@@ -243,8 +336,15 @@ async function login(email, password) {
 
 async function boot() {
   try {
-    await Promise.all([loadMe(), loadCatalogs()]);
+    await loadCatalogs();
+    await loadMe();
   } catch (error) {
+    // Новый аккаунт после регистрации ещё без анкеты — это не ошибка сессии.
+    if (error.status === 404) {
+      renderShell({ hideTabs: true });
+      renderOnboardingProfile();
+      return;
+    }
     clearSession();
     renderAuth(error.status === 401 ? "Сессия истекла, войдите заново." : error.message);
     return;
@@ -253,9 +353,64 @@ async function boot() {
   switchTab("feed");
 }
 
+/** Первый вход без анкеты: показываем форму создания профиля прямо в приложении. */
+function renderOnboardingProfile() {
+  state.tab = "onboarding";
+  const screen = $("#screen");
+  screen.innerHTML = `
+    <div class="card" style="margin-top:10px">
+      <h2 style="margin:0 0 6px;font-size:22px">Заполните анкету</h2>
+      <p class="hint" style="margin:0 0 14px">Это займёт минуту. Фото добавим на следующем шаге.</p>
+      <div class="field"><label>Кто вы</label>
+        <div class="interest-grid">
+          <button class="tag" data-gender="MALE">Парень</button>
+          <button class="tag" data-gender="FEMALE">Девушка</button>
+        </div>
+      </div>
+      <div class="field"><label for="on-name">Имя</label>
+        <input class="input" id="on-name" maxlength="40" placeholder="Как вас зовут" /></div>
+      <div class="field"><label for="on-city">Город</label>
+        <input class="input" id="on-city" maxlength="100" value="Москва" /></div>
+      <div class="field"><label for="on-bio">О себе</label>
+        <textarea class="input" id="on-bio" maxlength="500" placeholder="Пара слов о себе"></textarea></div>
+      <button class="btn btn-primary btn-wide" id="on-save">Далее: фото и публикация</button>
+    </div>`;
+  let gender = null;
+  for (const btn of screen.querySelectorAll("[data-gender]")) {
+    btn.addEventListener("click", () => {
+      screen.querySelectorAll("[data-gender]").forEach((other) => other.classList.remove("on"));
+      btn.classList.add("on");
+      gender = btn.dataset.gender;
+    });
+  }
+  $("#on-save").addEventListener("click", async () => {
+    const name = $("#on-name").value.trim();
+    if (!gender) return toast("Выберите, кто вы");
+    if (name.length < 2) return toast("Введите имя (от 2 символов)");
+    try {
+      await rawRequest("/profiles/me", {
+        method: "PATCH",
+        body: {
+          gender,
+          displayName: name,
+          cityName: $("#on-city").value.trim() || null,
+          bio: $("#on-bio").value.trim() || null,
+        },
+      });
+      await loadMe();
+      renderShell();
+      renderProfile();
+      openPublishSheet();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+}
+
 async function loadMe() {
   const data = await rawRequest("/profiles/me");
   state.me = { ...data.profile, interestCodes: data.interestCodes ?? [], goals: data.goals ?? [] };
+  return state.me;
 }
 
 async function loadCatalogs() {
@@ -264,7 +419,7 @@ async function loadCatalogs() {
   return state.catalogs;
 }
 
-function renderShell() {
+function renderShell({ hideTabs = false } = {}) {
   appEl.innerHTML = `
     <header class="topbar">
       <div class="topbar-logo"><span class="dot">${ICON.heart.replace('fill="currentColor"', 'fill="#fff"')}</span>LoveFace</div>
@@ -274,12 +429,12 @@ function renderShell() {
       </div>
     </header>
     <main class="screen" id="screen"></main>
-    <nav class="tabbar">
+    ${hideTabs ? "" : `<nav class="tabbar">
       <button class="tab" data-tab="feed">${ICON.heartLine}<span>Поиск</span></button>
       <button class="tab" data-tab="likes">${ICON.star}<span>Симпатии</span><span class="badge" id="likes-badge" hidden>0</span></button>
       <button class="tab" data-tab="chats">${ICON.chat}<span>Чаты</span><span class="badge" id="chats-badge" hidden>0</span></button>
       <button class="tab" data-tab="profile">${ICON.user}<span>Профиль</span></button>
-    </nav>`;
+    </nav>`}`;
 
   for (const btn of appEl.querySelectorAll(".tab")) {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
@@ -298,10 +453,15 @@ function switchTab(tab) {
   if (tab === "feed") renderFeed();
   if (tab === "likes") renderLikes();
   if (tab === "chats") renderChats();
-  if (tab === "profile") renderProfile();
+  if (tab === "profile") {
+    if (!state.me) return renderOnboardingProfile();
+    renderProfile();
+  }
 }
 
 async function refreshBadges() {
+  // Пока анкеты нет (онбординг нового аккаунта) счётчики недоступны — не шумим 400-ми.
+  if (!state.me) return;
   try {
     const [counters, unread, chats] = await Promise.all([
       rawRequest("/likes/counters"),
@@ -1060,13 +1220,21 @@ async function openVerification() {
   });
 }
 
-async function openEditProfile() {
+async function openEditProfile(forceCreate = false) {
   const me = state.me;
   const catalogs = await loadCatalogs();
   const interestSet = new Set(me.interestCodes);
   const goalSet = new Set(me.goals);
+  const genderRow = forceCreate
+    ? `<div class="field"><label>Я</label>
+         <div class="interest-grid">
+           <button class="tag" data-gender="MALE">Парень</button>
+           <button class="tag" data-gender="FEMALE">Девушка</button>
+         </div></div>`
+    : "";
   const sheet = openSheet(`
-    ${sheetHeader("Редактировать анкету")}
+    ${sheetHeader(forceCreate ? "Заполните анкету" : "Редактировать анкету")}
+    ${genderRow}
     <div class="field"><label>Имя</label><input class="input" id="ed-name" value="${esc(me.displayName)}" maxlength="40"/></div>
     <div class="field"><label>Город</label><input class="input" id="ed-city" value="${esc(me.cityName ?? "")}" maxlength="100"/></div>
     <div class="field"><label>О себе</label><textarea class="input" id="ed-bio" maxlength="500">${esc(me.bio ?? "")}</textarea></div>
@@ -1097,9 +1265,18 @@ async function openEditProfile() {
       goalSet.add(btn.dataset.goal);
     }),
   );
+  let pickedGender = null;
+  sheet.querySelectorAll("[data-gender]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      sheet.querySelectorAll("[data-gender]").forEach((other) => other.classList.remove("on"));
+      btn.classList.add("on");
+      pickedGender = btn.dataset.gender;
+    }),
+  );
   $("#ed-save").addEventListener("click", async () => {
     const heightValue = $("#ed-height").value.trim();
     const body = {
+      ...(pickedGender ? { gender: pickedGender } : {}),
       displayName: $("#ed-name").value.trim(),
       cityName: $("#ed-city").value.trim() || null,
       bio: $("#ed-bio").value.trim() || null,
@@ -1111,11 +1288,52 @@ async function openEditProfile() {
     try {
       await rawRequest("/profiles/me", { method: "PATCH", body });
       await loadMe();
-      toast("Анкета сохранена");
       closeSheet();
+      if (forceCreate) {
+        toast("Анкета создана — добавьте фото и опубликуйте её");
+        openPublishSheet();
+      } else {
+        toast("Анкета сохранена");
+      }
       renderProfile();
     } catch (error) {
       toast(error.message);
+    }
+  });
+}
+
+
+/** Первичная публикация: фото (обязательно) + принятие документов. */
+async function openPublishSheet() {
+  const media = await rawRequest("/profiles/me/media").catch(() => ({ photos: [] }));
+  const sheet = openSheet(`
+    ${sheetHeader("Добавьте фото и опубликуйте")}
+    <div class="field"><label>Фото (jpg/png, до 10 МБ)</label>
+      <input class="input" type="file" id="pub-photo" accept="image/*" /></div>
+    <div class="hint" id="pub-count">Сейчас фото: ${media.photos?.length ?? 0}</div>
+    <button class="btn btn-primary btn-wide" id="pub-save" style="margin-top:14px">Опубликовать анкету</button>
+    <p class="hint" style="margin-top:10px">Публикуя, вы принимаете правила и политику конфиденциальности
+      и подтверждаете, что вам 18+.</p>`);
+  bindClose(sheet);
+  $("#pub-save").addEventListener("click", async () => {
+    const file = $("#pub-photo").files?.[0];
+    try {
+      if (file) {
+        const form = new FormData();
+        form.append("file", file);
+        await rawRequest("/profiles/me/media/photos", { method: "POST", body: form, isForm: true });
+        $("#pub-count").textContent = "Фото загружено";
+        await loadMe();
+      }
+      await rawRequest("/profiles/me/publish", {
+        method: "POST",
+        body: { termsAccepted: true, privacyPolicyAccepted: true, pdConsentAccepted: true },
+      });
+      toast("Анкета опубликована!");
+      closeSheet();
+      renderProfile();
+    } catch (error) {
+      toast(error.code === "VALIDATION" ? "Сначала добавьте хотя бы одно фото" : error.message);
     }
   });
 }

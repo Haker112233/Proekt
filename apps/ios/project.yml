@@ -14,15 +14,10 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: minimal
 
-packages:
-  # Подключаются, когда будут доступны ключи/сервер (Q10). Пока не активированы,
-  # приложение работает в REST-режиме и честно сообщает статус.
-  SocketIO:
-    url: https://github.com/socketio/socket.io-client-swift
-    from: "16.1.0"
-  LiveKit:
-    url: https://github.com/livekit/client-sdk-swift
-    from: "2.0.0"
+packages: {}
+# Внешние SDK (Socket.IO, LiveKit) не подключены: код не импортирует их,
+# приложение работает в REST-режиме и честно сообщает статус (Q10).
+# Когда появятся ключи — добавить пакеты здесь и импорты в RealtimeClient/CallView.
 
 targets:
   LoveFace:
@@ -37,11 +32,6 @@ targets:
         INFOPLIST_FILE: LoveFace/Info.plist
         CODE_SIGN_ENTITLEMENTS: LoveFace/LoveFace.entitlements
         TARGETED_DEVICE_FAMILY: "1"
-    dependencies:
-      - package: SocketIO
-        product: SocketIO
-      - package: LiveKit
-        product: LiveKit
     info:
       path: LoveFace/Info.plist
       properties:

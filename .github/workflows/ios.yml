@@ -1,0 +1,109 @@
+name: iOS build
+
+# Собирает LoveFace.app и (если есть доступы) неподписанный LoveFace.ipa.
+#
+# Неподписанный .ipa ставится на iPhone через AltStore/Sideloadly (нужен ваш Apple ID —
+# подпись привязана к устройству, её нельзя сгенерировать заранее).
+#
+# Для установки без пляски с AltStore добавьте секреты репозитория
+# (Settings → Secrets and variables → Actions):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 — ключ App Store Connect API;
+#   APPLE_TEAM_ID — Team ID;
+#   APP_IDENTIFIER — App ID с типом Distribution и сертификатом
+#                     «Apple Distribution» + provisioning profile (App Store или Ad Hoc).
+# Тогда шаг 5 соберёт подписанную сборку, которую можно загрузить в TestFlight.
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+
+      - name: Build for simulator (проверка компиляции)
+        working-directory: apps/ios
+        run: |
+          set -o pipefail
+          xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | xcpretty || \
+          xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Build device archive (unsigned)
+        working-directory: apps/ios
+        run: |
+          xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
+            -configuration Release -sdk iphoneos -archivePath build/LoveFace.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA (для AltStore / Sideloadly)
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/LoveFace.app"
+          if [ ! -d "$APP" ]; then
+            APP=$(find build -name "LoveFace.app" -type d | head -n 1)
+          fi
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build && zip -qry LoveFace-unsigned.ipa Payload
+          ls -lh LoveFace-unsigned.ipa
+
+      - name: Signed build (если заданы секреты App Store Connect)
+        if: ${{ secrets.ASC_KEY_ID != '' && secrets.APPLE_TEAM_ID != '' }}
+        working-directory: apps/ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_IDENTIFIER: ${{ secrets.APP_IDENTIFIER }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
+            -configuration Release -sdk iphoneos -archivePath build/LoveFace.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            PRODUCT_BUNDLE_IDENTIFIER="$APP_IDENTIFIER" \
+            build
+          xcodebuild -exportArchive -archivePath build/LoveFace.xcarchive \
+            -exportPath build/signed -exportOptionsPlist ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: loveface-ios
+          path: |
+            apps/ios/build/LoveFace-unsigned.ipa
+            apps/ios/build/signed/*.ipa
+          if-no-files-found: warn
