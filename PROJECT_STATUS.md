@@ -25,6 +25,12 @@
 - CI-конфиг подготовлен в `docs/ci/github-actions-ci.yml.txt`. ⚠️ **Активация заблокирована:** текущему классическому токену не хватает scope `workflow`, GitHub отклонил push с файлом в `.github/workflows/`. Нужно добавить scope `workflow` в токен (Settings → Developer settings → Tokens classic → Edit) — тогда файл переместится в `.github/workflows/ci.yml` одним коммитом. Остальные этапы это не блокирует.
 - Инструкция локального запуска в `README.md`.
 
+### Этап 2 — база данных и backend-каркас ✅
+- NestJS-каркас в `apps/api`: префикс `/api/v1`, ValidationPipe (whitelist), Swagger `/api/docs`, единый формат ошибок/ответов, валидация env, `PrismaModule`, ленивый `RedisModule`, `HealthModule`.
+- Границы всех доменных модулей созданы как пустые модули (реализация — Этапы 3–11; не выдаются за готовые).
+- Первая миграция (`20261206000000_init`, сгенерирована `prisma migrate diff`) + raw SQL: PostGIS, частичный уникальный индекс активных лайков, чек-ограничения, триггер лимита 10 фото.
+- Инструкция запуска API — `apps/api/README.md`.
+
 ## Тесты пройдены
 - ✅ Этап 0: `prisma validate` (Prisma 5.22.0) — схема валидна; комплектность 48 моделей; критичные уникальности/идемпотентность; скан секретов чист.
 - ✅ Этап 1: YAML-парсинг compose; **настоящий `docker compose config -q` (v2.29.7, standalone-бинарник) — OK**; CI-job для этого добавлен.
