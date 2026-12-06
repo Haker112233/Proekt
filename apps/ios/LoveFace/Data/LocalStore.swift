@@ -91,7 +91,6 @@ final class LocalStore {
         guard let me = profile else { return [] }
         return catalog.filter { person in
             person.id != me.id
-                && !person.isHidden
                 && me.seek.matches(person.gender)
                 && decisions[person.id] == nil
         }
