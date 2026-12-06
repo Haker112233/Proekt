@@ -49,14 +49,17 @@ jobs:
             -derivedDataPath build-sim \
             build | tail -n 60
 
-      - name: Build for device (ad-hoc, ставится через AltStore/Sideloadly)
+      # Собираем БЕЗ подписи: ad-hoc подпись запрещена на новых SDK
+      # («Ad Hoc code signing is not allowed with SDK 'iOS 26.x'»).
+      # Неподписанный .app упаковывается в .ipa, а AltStore/Sideloadly
+      # подписывают его на устройстве под Apple ID пользователя.
+      - name: Build for device (unsigned, подпись — на iPhone)
         working-directory: apps/ios
         run: |
           set -o pipefail
           xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
             -configuration Release -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_REQUIRED=NO PROVISIONING_PROFILE_SPECIFIER="" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             -derivedDataPath build-device \
             build | tail -n 60
 
