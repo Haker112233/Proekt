@@ -46,6 +46,10 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
+        # Адрес сервера «из коробки». xcodegen пересоздаёт Info.plist из этого
+        # файла, поэтому значение должно быть здесь, а не только в Info.plist.
+        # В приложении адрес можно поменять на экране входа (блок «Сервер»).
+        API_BASE_URL: "https://flux-compressed-fascinating-midwest.trycloudflare.com"
     scheme:
       testTargets:
         - LoveFaceTests
