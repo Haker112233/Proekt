@@ -46,6 +46,11 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.Color.surface)
 
+                Section("Приватность") {
+                    NavigationLink("Приватность и мои данные") { PrivacySettingsView() }
+                }
+                .listRowBackground(Theme.Color.surface)
+
                 Section("Документы") {
                     NavigationLink("Правила") { LegalTextView(title: "Правила", text: LegalTexts.rules) }
                     NavigationLink("Политика конфиденциальности") { LegalTextView(title: "Политика", text: LegalTexts.privacy) }

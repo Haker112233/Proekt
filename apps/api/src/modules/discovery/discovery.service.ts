@@ -78,9 +78,7 @@ export class DiscoveryService {
     private readonly audit: AuditService,
   ) {}
 
-  private async viewerContext(
-    userId: string,
-  ): Promise<{
+  private async viewerContext(userId: string): Promise<{
     profileId: string;
     ctx: ViewerContext;
     pref: {
@@ -240,7 +238,12 @@ export class DiscoveryService {
     const rows = await this.prisma.profile.findMany({
       where,
       include: {
-        user: { select: { birthDate: true } },
+        user: {
+          select: {
+            birthDate: true,
+            privacySettings: { select: { visibility: true } },
+          },
+        },
         location: true,
         photos: { orderBy: { sortOrder: "asc" }, select: { id: true } },
         interests: { include: { interest: true } },
@@ -255,6 +258,8 @@ export class DiscoveryService {
     const candidates: CandidateInput[] = [];
     for (const r of rows) {
       if (excluded.has(r.id)) continue;
+      // Приватность: анкета со скрытой видимостью не попадает в ленту.
+      if (r.user.privacySettings?.visibility === "HIDDEN") continue;
       if (wantPhoto && r.photos.length === 0) continue;
       if (dto.interests && dto.interests.length > 0) {
         const codes = new Set(r.interests.map((i) => i.interest.code));
@@ -406,7 +411,19 @@ export class DiscoveryService {
     const row = await this.prisma.profile.findUnique({
       where: { id: targetProfileId },
       include: {
-        user: { select: { birthDate: true, status: true } },
+        user: {
+          select: {
+            birthDate: true,
+            status: true,
+            privacySettings: {
+              select: {
+                visibility: true,
+                showDistance: true,
+                showOnline: true,
+              },
+            },
+          },
+        },
         location: true,
         photos: { orderBy: { sortOrder: "asc" }, select: { id: true } },
         interests: { include: { interest: true } },
@@ -424,6 +441,9 @@ export class DiscoveryService {
       },
     });
     if (blocked) throw notFound("Анкета");
+    // Скрытая анкета не открывается по прямой ссылке другими пользователями.
+    if (row.user.privacySettings?.visibility === "HIDDEN")
+      throw notFound("Анкета");
     const card = this.toCard(
       {
         ...row!,
@@ -433,6 +453,13 @@ export class DiscoveryService {
       new Date(),
       { latitude: ctx.latitude, longitude: ctx.longitude },
     );
+    // Приватность цели: скрываем расстояние/онлайн, если владелец анкеты так решил.
+    if (row.user.privacySettings?.showDistance === false) {
+      card.distanceKm = null;
+    }
+    if (row.user.privacySettings?.showOnline === false) {
+      card.isOnline = false;
+    }
     // Просмотр по открытию профиля фиксируется отдельно от выдачи.
     await this.prisma.profileView
       .create({

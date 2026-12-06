@@ -1,9 +1,15 @@
-import { Module } from '@nestjs/common';
+import { Module } from "@nestjs/common";
+import { PrivacyController } from "./privacy.controller";
+import { PrivacyService } from "./privacy.service";
 
 /**
- * Граница модуля PrivacyModule (Этап 2 — каркас).
- * Реализация: Этап 4 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * Приватность и права субъекта ПДн:
+ * - настройки приватности (кто видит онлайн/расстояние, вступительные, видимость профиля);
+ * - экспорт моих данных (машиночитаемый JSON, без чужих ПДн и без секретов).
  */
-@Module({})
+@Module({
+  controllers: [PrivacyController],
+  providers: [PrivacyService],
+  exports: [PrivacyService],
+})
 export class PrivacyModule {}

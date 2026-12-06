@@ -153,3 +153,12 @@
 | DELETE | `/api/v1/blocks/:profileId` | снять блокировку |
 
 Детали: `docs/api/BLOCKS_API.md`.
+
+## Приватность и данные (Этап 15.3)
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET/PATCH | `/api/v1/privacy/settings` | настройки приватности |
+| POST | `/api/v1/privacy/export` | экспорт моих данных (JSON) |
+
+Детали: `docs/api/PRIVACY_API.md`.
