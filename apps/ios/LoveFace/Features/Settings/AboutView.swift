@@ -105,7 +105,7 @@ struct AboutView: View {
                 }
             }
 
-            Text("Ссылка на анкету создателя — можно отправить кому угодно.")
+            Text("Официальная страница создателя — единственный контакт приложения. Другие пользователи свой контакт сюда не подставляют.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
 
@@ -152,8 +152,16 @@ struct AboutView: View {
         .cardStyle()
     }
 
+    /// Только официальная страница: контакт владельца (+79834514458),
+    /// а не анкета каждого пользователя.
     private var profileLink: String {
-        LocalStore.shared.profileLink(for: profile)
+        isOfficialAccount && !(profile?.username.isEmpty ?? true)
+            ? LocalStore.shared.profileLink(for: profile)
+            : AdminSettings.officialPage
+    }
+
+    private var isOfficialAccount: Bool {
+        AdminSettings.isOwner(profile?.phone ?? "")
     }
 
     // MARK: Ссылки
@@ -162,10 +170,19 @@ struct AboutView: View {
         VStack(spacing: 0) {
             linkRow("Правила и конфиденциальность", "doc.text") { showRules = true }
             Divider().opacity(0.3)
-            linkRow("Поддержка", "envelope") {
-                if let url = URL(string: "mailto:\(AdminSettings.supportContact)") {
-                    UIApplication.shared.open(url)
+            NavigationLink {
+                OwnerPageView()
+            } label: {
+                HStack {
+                    Label("Официальная страница создателя", systemImage: "person.crop.circle.badge.checkmark")
+                        .foregroundStyle(Theme.Color.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Color.textSecondary)
                 }
+                .font(Theme.Font.body)
+                .padding(Theme.Spacing.md)
             }
             Divider().opacity(0.3)
             ShareLink(item: "LoveFace — знакомства бесплатно, без рекламы и подписок.") {

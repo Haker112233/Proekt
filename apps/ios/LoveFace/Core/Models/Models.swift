@@ -188,9 +188,9 @@ struct Match: Codable, Identifiable, Equatable {
 
 // MARK: - Переписка
 
-/// Тип сообщения: текст, голосовое или видеокружок.
+/// Тип сообщения: текст, голосовое, видеокружок, фото или видео-файл.
 enum MessageKind: String, Codable {
-    case text, voice, video
+    case text, voice, video, photo
 }
 
 struct ChatMessage: Codable, Identifiable, Equatable {

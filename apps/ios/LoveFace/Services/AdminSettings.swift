@@ -73,8 +73,14 @@ enum AdminSettings {
         set { defaults.set(newValue, forKey: "admin.defaultRadius") }
     }
 
+    /// Официальная страница создателя — единственный контакт приложения.
+    /// Привязана к номеру владельца +79834514458, другие номера не подставляются.
+    static let officialPage = "loveface.app/@loveface"
+    static let officialPhone = "+7 983 451-44-58"
+
+    /// Старое поле оставлено только для совместимости данных.
     static var supportContact: String {
-        get { defaults.string(forKey: "admin.support") ?? "support@loveface.app" }
+        get { defaults.string(forKey: "admin.support") ?? officialPage }
         set { defaults.set(newValue, forKey: "admin.support") }
     }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import PhotosUI
 
 /// Переписка: сообщения, отметка о прочтении, меню (уведомления, жалоба, блокировка),
 /// быстрые ответы в пустом чате — чтобы было просто начать разговор.
@@ -14,6 +15,13 @@ struct ChatDetailView: View {
     @State private var showProfile = false
     @State private var scrollID: String?
     @State private var recorder = MediaRecorder()
+    @State private var showAttach = false
+    @State private var pickerPhoto = false
+    @State private var pickerVideo = false
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var pickedVideo: PhotosPickerItem?
+    @State private var attachError: String?
+    @State private var showCamera = false
 
     private var chat: Chat? { LocalStore.shared.chat(id: chatID) }
 
@@ -192,44 +200,153 @@ struct ChatDetailView: View {
 
     // MARK: Ввод
 
+    /// Панель ввода как в ВК: слева «+» (файлы до 100 МБ), справа —
+    /// переключение голосовое/кружок и кнопка записи.
     private func composer(_ chat: Chat) -> some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
-            Menu {
-                Button {
-                    startVoice()
-                } label: {
-                    Label("Голосовое сообщение", systemImage: "waveform")
-                }
-                Button {
-                    startVoice()
-                } label: {
-                    Label("Видеокружок (записать видео)", systemImage: "video.circle")
-                }
+            // «+»: фото или видео в чат, не больше 100 МБ.
+            Button {
+                showAttach = true
             } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(Theme.Color.accent)
+                Image(systemName: "plus.circle")
+                    .font(.system(size: 28, weight: .regular))
+                    .foregroundStyle(Theme.Color.white)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Circle())
             }
+            .accessibilityLabel("Прикрепить файл")
+            .confirmationDialog("Что отправить?", isPresented: $showAttach, titleVisibility: .visible) {
+                Button("Фото") { pickerPhoto = true }
+                Button("Видео (до 100 МБ)") { pickerVideo = true }
+                Button("Отмена", role: .cancel) {}
+            }
+            .photosPicker(isPresented: $pickerPhoto, selection: $pickedPhoto, matching: .images)
+            .photosPicker(isPresented: $pickerVideo, selection: $pickedVideo, matching: .videos)
+            .onChange(of: pickedPhoto) { _, item in
+                guard let item else { return }
+                Task { await attachPhoto(item) }
+            }
+            .onChange(of: pickedVideo) { _, item in
+                guard let item else { return }
+                Task { await attachVideo(item) }
+            }
+
             TextField("Сообщение", text: $draft, axis: .vertical)
                 .lineLimit(1...5)
                 .font(Theme.Font.body)
                 .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.xl).fill(Theme.Color.surfaceElevated))
-            Button {
-                send(draft)
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                     ? Theme.Color.textSecondary : Theme.Color.accent)
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.Color.vkSurface))
+
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Тап по кружку переключает: голосовое ↔ видеокружок.
+                Button {
+                    recorder.mode = recorder.mode == .voice ? .video : .voice
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    Image(systemName: recorder.mode == .voice ? "waveform" : "video.circle")
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundStyle(Theme.Color.white)
+                        .frame(width: 30, height: 36)
+                }
+                .accessibilityLabel(recorder.mode == .voice ? "Голосовое" : "Видеокружок")
+
+                Button {
+                    startVoice()
+                } label: {
+                    Image(systemName: recorder.mode == .voice ? "mic" : "video.fill")
+                        .font(.system(size: 21, weight: .regular))
+                        .foregroundStyle(Theme.Color.white)
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityLabel(recorder.mode == .voice ? "Записать голосовое" : "Записать кружок")
+            } else {
+                Button {
+                    send(draft)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(Theme.Color.white)
+                }
+                .accessibilityLabel("Отправить")
             }
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("Отправить")
         }
-        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.horizontal, Theme.Spacing.sm)
         .padding(.vertical, Theme.Spacing.xs)
         .background(Theme.Color.background)
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { result in
+                showCamera = false
+                handleRecordedVideo(result)
+            }
+            .ignoresSafeArea()
+        }
+        .alert("Не получилось прикрепить", isPresented: Binding(
+            get: { attachError != nil },
+            set: { if !$0 { attachError = nil } }
+        )) {
+            Button("Понятно", role: .cancel) { attachError = nil }
+        } message: {
+            Text(attachError ?? "")
+        }
+    }
+
+    // MARK: Вложения
+
+    private func handleRecordedVideo(_ result: CameraPicker.Result) {
+        if let error = result.error {
+            attachError = error
+            return
+        }
+        guard let url = result.videoURL else { return }
+        guard let data = try? Data(contentsOf: url) else {
+            attachError = "Не удалось прочитать видео."
+            return
+        }
+        guard data.count <= MediaStore.maxFileSize else {
+            attachError = "Видео больше 100 МБ."
+            return
+        }
+        guard let id = MediaStore.shared.saveVideoFile(data) else {
+            attachError = "Не удалось сохранить видео."
+            return
+        }
+        LocalStore.shared.sendMedia(.video, mediaID: id, duration: MediaStore.shared.duration(of: id), in: chatID)
+        session.refreshCounts()
+    }
+
+    private func attachPhoto(_ item: PhotosPickerItem) async {
+        defer { pickedPhoto = nil }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data) else {
+            attachError = "Не удалось прочитать фото."
+            return
+        }
+        guard let id = MediaStore.shared.savePhoto(image) else {
+            attachError = "Файл больше 100 МБ или повреждён."
+            return
+        }
+        LocalStore.shared.sendMedia(.photo, mediaID: id, duration: 0, in: chatID)
+        session.refreshCounts()
+    }
+
+    private func attachVideo(_ item: PhotosPickerItem) async {
+        defer { pickedVideo = nil }
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            attachError = "Не удалось прочитать видео."
+            return
+        }
+        guard data.count <= MediaStore.maxFileSize else {
+            attachError = "Видео весит \(data.count / 1024 / 1024) МБ — можно не больше 100 МБ."
+            return
+        }
+        guard let id = MediaStore.shared.saveVideoFile(data) else {
+            attachError = "Не удалось сохранить видео."
+            return
+        }
+        let duration = MediaStore.shared.duration(of: id)
+        LocalStore.shared.sendMedia(.video, mediaID: id, duration: duration, in: chatID)
+        session.refreshCounts()
     }
 
     private func send(_ text: String) {
@@ -285,13 +402,66 @@ struct ChatDetailView: View {
     }
 
     private func startVoice() {
+        if recorder.mode == .video {
+            // Видеокружок снимаем системной камерой — как в ВК.
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                showCamera = true
+            } else {
+                pickerVideo = true
+            }
+            return
+        }
         recorder.startVoice()
     }
 
     private func stopRecording() {
+        let kind: MessageKind = recorder.mode == .video ? .video : .voice
         guard let result = recorder.stopVoice() else { return }
-        LocalStore.shared.sendMedia(.voice, mediaID: result.id, duration: result.duration, in: chatID)
+        LocalStore.shared.sendMedia(kind, mediaID: result.id, duration: result.duration, in: chatID)
         session.refreshCounts()
+    }
+}
+
+/// Системная камера: снимает видео для кружка (до 60 секунд).
+struct CameraPicker: UIViewControllerRepresentable {
+    struct Result {
+        var videoURL: URL?
+        var error: String?
+    }
+
+    var onFinish: (Result) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.mediaTypes = ["public.movie"]
+        picker.videoQuality = .typeMedium
+        picker.videoMaximumDuration = 60
+        picker.cameraDevice = .front
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        private let parent: CameraPicker
+        init(_ parent: CameraPicker) { self.parent = parent }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            let url = info[.mediaURL] as? URL
+            parent.onFinish(Result(videoURL: url, error: url == nil ? "Камера не вернула видео." : nil))
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onFinish(Result(videoURL: nil, error: nil))
+        }
     }
 }
 
@@ -314,11 +484,9 @@ struct MessageBubble: View {
                 if message.kind == .voice, let mediaID = message.mediaID {
                     VoiceBubble(mediaID: mediaID, duration: message.duration ?? 0, isMine: isMine)
                 } else if message.kind == .video, let mediaID = message.mediaID {
-                    Text("Видеокружок · \(Int(message.duration ?? 0)) с")
-                        .font(Theme.Font.caption)
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(Theme.Color.surfaceElevated))
+                    MediaVideoBubble(mediaID: mediaID, isCircle: (message.duration ?? 0) <= 61)
+                } else if message.kind == .photo, let mediaID = message.mediaID {
+                    MediaPhotoBubble(mediaID: mediaID)
                 } else {
                 Text(message.text)
                     .font(Theme.Font.body)
@@ -424,4 +592,150 @@ struct Waveform: View {
             .frame(maxHeight: .infinity)
         }
     }
+}
+
+/// Фото в чате: картинка с скруглением, тап — на весь экран.
+struct MediaPhotoBubble: View {
+    let mediaID: String
+    @State private var full = false
+
+    var body: some View {
+        Group {
+            if let image = MediaStore.shared.image(mediaID) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: 220, maxHeight: 260)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .onTapGesture { full = true }
+            } else {
+                Label("Фото", systemImage: "photo")
+                    .font(Theme.Font.caption)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(Theme.Color.surfaceElevated))
+            }
+        }
+        .fullScreenCover(isPresented: $full) {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let image = MediaStore.shared.image(mediaID) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                }
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            full = false
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 30))
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
+                    }
+                    .padding()
+                    Spacer()
+                }
+            }
+        }
+    }
+}
+
+/// Видео в чате: если короткое (до 60 с) — кружок, иначе прямоугольник с плеером.
+struct MediaVideoBubble: View {
+    let mediaID: String
+    var isCircle = true
+    @State private var playing = false
+
+    var body: some View {
+        ZStack {
+            if let url = MediaStore.shared.url(mediaID) {
+                VideoPlayerView(url: url, playing: $playing)
+                    .frame(width: isCircle ? 200 : 220, height: isCircle ? 200 : 260)
+                    .clipShape(isCircle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 16, style: .continuous)))
+                if !playing {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 46))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .shadow(radius: 6)
+                }
+            } else {
+                Label("Видео", systemImage: "video")
+                    .font(Theme.Font.caption)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Theme.Color.surfaceElevated))
+            }
+        }
+        .onTapGesture { playing.toggle() }
+    }
+}
+
+/// Небольшой AVPlayer-вью без элементов управления: тап по кружку — плей/пауза.
+struct VideoPlayerView: UIViewRepresentable {
+    let url: URL
+    @Binding var playing: Bool
+
+    func makeUIView(context: Context) -> PlayerUIView {
+        let view = PlayerUIView()
+        view.set(url: url)
+        return view
+    }
+
+    func updateUIView(_ uiView: PlayerUIView, context: Context) {
+        uiView.setPlaying(playing)
+    }
+
+    final class PlayerUIView: UIView {
+        private let playerLayer = AVPlayerLayer()
+        private var player: AVPlayer?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .black
+            playerLayer.videoGravity = .resizeAspectFill
+            layer.addSublayer(playerLayer)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            playerLayer.frame = bounds
+        }
+
+        func set(url: URL) {
+            player = AVPlayer(url: url)
+            playerLayer.player = player
+        }
+
+        func setPlaying(_ playing: Bool) {
+            if playing {
+                player?.play()
+                NotificationCenter.default.addObserver(
+                    forName: .AVPlayerItemDidPlayToEndTime,
+                    object: player?.currentItem,
+                    queue: .main
+                ) { [weak self] _ in
+                    self?.player?.seek(to: .zero)
+                }
+            } else {
+                player?.pause()
+            }
+        }
+    }
+}
+
+/// Любая форма для clipShape — чтобы один и тот же код давал круг и прямоугольник.
+struct AnyShape: Shape {
+    private let pathBuilder: (CGRect) -> Path
+
+    init<S: Shape>(_ shape: S) {
+        pathBuilder = { shape.path(in: $0) }
+    }
+
+    func path(in rect: CGRect) -> Path { pathBuilder(rect) }
 }

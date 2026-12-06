@@ -86,6 +86,9 @@ final class MediaRecorder: NSObject, AVAudioRecorderDelegate {
 final class MediaStore {
     static let shared = MediaStore()
 
+    /// Потолок на файл — 100 МБ, как просили.
+    static let maxFileSize = 100 * 1024 * 1024
+
     private let directory: URL
 
     private init() {
@@ -101,8 +104,8 @@ final class MediaStore {
 
     func url(_ id: String) -> URL? {
         guard !id.isEmpty else { return nil }
-        // Ищем файл с любым расширением (m4a/mp4).
-        for ext in ["m4a", "mp4", "mov"] {
+        // Ищем файл с любым расширением (m4a/mp4/mov/jpg/png).
+        for ext in ["m4a", "mp4", "mov", "jpg", "png"] {
             let candidate = directory.appendingPathComponent("\(id).\(ext)")
             if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
         }
@@ -110,6 +113,7 @@ final class MediaStore {
     }
 
     func saveVideo(_ data: Data) -> String? {
+        guard data.count <= Self.maxFileSize else { return nil }
         let id = UUID().uuidString
         let url = directory.appendingPathComponent("\(id).mp4")
         do {
@@ -118,6 +122,35 @@ final class MediaStore {
         } catch {
             return nil
         }
+    }
+
+    /// Фото из «плюса»: сохраняем как изображение и возвращаем id.
+    func savePhoto(_ image: UIImage) -> String? {
+        let downscaled = image.resized(maxSide: 1600)
+        guard let data = downscaled.jpegData(compressionQuality: 0.82),
+              data.count <= Self.maxFileSize else { return nil }
+        let id = UUID().uuidString
+        let url = directory.appendingPathComponent("\(id).jpg")
+        do {
+            try data.write(to: url, options: .atomic)
+            return id
+        } catch {
+            return nil
+        }
+    }
+
+    func image(_ id: String) -> UIImage? {
+        guard let url = url(id) else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }
+
+    /// Видео из «плюса»: сохраняем байты и отдаём id.
+    func saveVideoFile(_ data: Data) -> String? { saveVideo(data) }
+
+    func fileSize(_ id: String) -> Int? {
+        guard let url = url(id) else { return nil }
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+        return values?.fileSize
     }
 
     func duration(of id: String) -> Double {

@@ -81,7 +81,42 @@ final class LocalStore {
         try? data.write(to: url(name), options: .atomic)
     }
 
-    private func load() {
+    // MARK: Аккаунты на устройстве
+
+    /// Все анкеты, созданные на этом телефоне: номер → анкета.
+    /// Позволяют переключаться между аккаунтами и регистрировать новые.
+    private(set) var profiles: [String: UserProfile] = [:]
+
+    func loadProfiles() {
+        profiles = read("profiles", as: [String: UserProfile].self) ?? [:]
+        if let profile, profiles[PhoneValidator.normalize(profile.phone)] == nil {
+            profiles[PhoneValidator.normalize(profile.phone)] = profile
+        }
+    }
+
+    /// Аккаунт по номеру — чтобы войти в него снова без анкеты заново.
+    func profile(for phone: String) -> UserProfile? {
+        let key = PhoneValidator.normalize(phone)
+        if let found = profiles[key] { return found }
+        if let profile, PhoneValidator.normalize(profile.phone) == key { return profile }
+        return nil
+    }
+
+    /// Список аккаунтов для экрана «Войти в другой».
+    var accounts: [UserProfile] {
+        var result = Array(profiles.values)
+        if let profile, !result.contains(where: { $0.id == profile.id }) {
+            result.append(profile)
+        }
+        return result.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func addProfile(_ value: UserProfile) {
+        profiles[PhoneValidator.normalize(value.phone)] = value
+        write(profiles, to: "profiles")
+    }
+
+    func load() {
         profile = readProfile()
         catalog = read("catalog", as: [Person].self) ?? []
         decisions = read("decisions", as: [String: LikeDecision].self) ?? [:]
@@ -106,9 +141,15 @@ final class LocalStore {
         return "loveface.app/@\(tail)"
     }
 
+    /// Пароль админки — 0000 по умолчанию, пока владелец не поставил свой.
+    func ensureAdminPassword() {
+        AdminSettings.ensureDefaultPassword()
+    }
+
     func saveProfile(_ value: UserProfile) {
         profile = value
         write(value, to: "profile")
+        addProfile(value)
     }
 
     func deleteAccount() {
@@ -122,7 +163,8 @@ final class LocalStore {
         subscribers = []
         likedPostIDs = []
         reports = []
-        for name in ["profile", "catalog", "decisions", "incoming", "matches", "chats",
+        profiles = [:]
+        for name in ["profile", "catalog", "decisions", "incoming", "matches", "chats", "profiles",
                      "owner.posts", "owner.subscribers", "owner.likes", "reports", "reports.v2"] {
             try? FileManager.default.removeItem(at: url(name))
         }
@@ -156,6 +198,7 @@ final class LocalStore {
     private(set) var likedPostIDs: Set<String> = []
 
     func loadOwnerPage() {
+        loadProfiles()
         ownerPosts = readLenient("owner.posts", as: [OwnerPost].self,
                                  defaults: ["isPinned": false, "comments": []]) ?? []
         subscribers = read("owner.subscribers", as: [OwnerSubscriber].self) ?? []
@@ -521,6 +564,15 @@ final class LocalStore {
         incoming = SampleData.incomingLikes
         write(catalog, to: "catalog")
         write(incoming, to: "incoming")
+    }
+
+    /// Убрать текущую анкету (для переключения аккаунтов), остальные аккаунты
+    /// на телефоне остаются.
+    func clearCurrentProfile() {
+        if let profile { profiles.removeValue(forKey: PhoneValidator.normalize(profile.phone)) }
+        profile = nil
+        try? FileManager.default.removeItem(at: url("profile"))
+        write(profiles, to: "profiles")
     }
 
     func clearCatalog() {

@@ -5,9 +5,9 @@ import UIKit
 /// Отступы кратны 4, минимальная зона нажатия 44 pt.
 enum Theme {
     enum Color {
-        static let background = SwiftUI.Color(hex: 0x0B0C10)
-        static let surface = SwiftUI.Color(hex: 0x15171F)
-        static let surfaceElevated = SwiftUI.Color(hex: 0x1E212C)
+        static let background = SwiftUI.Color(hex: 0x0E0F13)
+        static let surface = SwiftUI.Color(hex: 0x1C1D23)
+        static let surfaceElevated = SwiftUI.Color(hex: 0x26272E)
         static let border = SwiftUI.Color(hex: 0x2B2F3C)
         static let textPrimary = SwiftUI.Color(hex: 0xF5F6FA)
         static let textSecondary = SwiftUI.Color(hex: 0x9CA1B2)
@@ -19,6 +19,14 @@ enum Theme {
         static let warning = SwiftUI.Color(hex: 0xFFB020)
         static let danger = SwiftUI.Color(hex: 0xFF4D4F)
         static let success = SwiftUI.Color(hex: 0x36D399)
+        // Кнопки и фон — как в ВК Знакомствах.
+        static let vkBackground = SwiftUI.Color(hex: 0x0E0F13)
+        static let vkSurface = SwiftUI.Color(hex: 0x1C1D23)
+        static let vkChip = SwiftUI.Color(hex: 0x26272E)
+        static let white = SwiftUI.Color.white
+        static let vkSkip = SwiftUI.Color(hex: 0x7A3040)
+        static let vkFlame = SwiftUI.Color(hex: 0x6B3FA0)
+        static let vkLike = SwiftUI.Color(hex: 0x2A5BD7)
 
         static var accentGradient: LinearGradient {
             LinearGradient(colors: [accent, accentSoft], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -71,7 +79,7 @@ extension SwiftUI.Color {
 
 // MARK: - Кнопки
 
-/// Главная кнопка: градиент, высота 52.
+/// Главная кнопка — как в ВК: белая пилюля с чёрным текстом, высота 52.
 struct PrimaryButtonStyle: ButtonStyle {
     var isLoading = false
     var enabled = true
@@ -79,21 +87,21 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         ZStack {
             if enabled {
-                Theme.Color.accentGradient
+                Theme.Color.white
             } else {
                 Theme.Color.surfaceElevated
             }
             if isLoading {
-                ProgressView().tint(.white)
+                ProgressView().tint(.black)
             } else {
                 configuration.label
-                    .font(Theme.Font.bodyStrong)
-                    .foregroundStyle(enabled ? .white : Theme.Color.textSecondary)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(enabled ? SwiftUI.Color.black : Theme.Color.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 52)
-        .clipShape(Capsule())
-        .opacity(configuration.isPressed ? 0.85 : 1)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .opacity(configuration.isPressed ? 0.8 : 1)
         .scaleEffect(configuration.isPressed ? 0.99 : 1)
         .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -107,35 +115,67 @@ struct CompactPrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         ZStack {
-            if enabled { Theme.Color.accentGradient } else { Theme.Color.surfaceElevated }
+            if enabled { Theme.Color.white } else { Theme.Color.surfaceElevated }
             if isLoading {
-                ProgressView().tint(.white).scaleEffect(0.8)
+                ProgressView().tint(.black).scaleEffect(0.8)
             } else {
                 configuration.label
-                    .font(Theme.Font.bodyStrong)
-                    .foregroundStyle(enabled ? .white : Theme.Color.textSecondary)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(enabled ? SwiftUI.Color.black : Theme.Color.textSecondary)
             }
         }
         .padding(.horizontal, Theme.Spacing.lg)
-        .frame(minHeight: 42)
-        .clipShape(Capsule())
-        .opacity(configuration.isPressed ? 0.85 : 1)
+        .frame(minHeight: 44)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
-/// Вторичная кнопка: обводка.
+/// Вторичная кнопка — тёмная пилюля с белым текстом (чипы фильтров в ВК).
 struct SecondaryButtonStyle: ButtonStyle {
     var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.Font.bodyStrong)
+            .font(.system(size: compact ? 14 : 15, weight: .semibold))
             .foregroundStyle(Theme.Color.textPrimary)
-            .padding(.horizontal, compact ? Theme.Spacing.sm : Theme.Spacing.md)
-            .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 36 : 48)
-            .background(Capsule().fill(Theme.Color.surfaceElevated))
-            .overlay(Capsule().stroke(Theme.Color.border, lineWidth: 1))
+            .padding(.horizontal, compact ? 14 : Theme.Spacing.md)
+            .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 34 : 48)
+            .background(RoundedRectangle(cornerRadius: compact ? 17 : 12, style: .continuous).fill(Theme.Color.vkChip))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+/// Чип выбора (интересы, фильтры): тёмная капсула, активная — белая.
+struct ChoiceChipStyle: ButtonStyle {
+    var selected = false
+    var locked = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(selected ? SwiftUI.Color.black : (locked ? Theme.Color.textSecondary : Theme.Color.textPrimary))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(selected ? Theme.Color.white : Theme.Color.vkChip))
             .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// Широкая цветная пилюля действий в ленте — как в ВК Знакомствах
+/// (красный крестик, фиолетовый огонёк, синий сердечко).
+struct WideActionButtonStyle: ButtonStyle {
+    var background: SwiftUI.Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Theme.Color.white)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(background))
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
@@ -200,12 +240,12 @@ struct ChipView: View {
             action?()
         } label: {
             Text(title)
-                .font(Theme.Font.captionBold)
-                .foregroundStyle(isSelected ? .white : Theme.Color.textPrimary)
-                .padding(.horizontal, Theme.Spacing.md)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(isSelected ? SwiftUI.Color.black : Theme.Color.textPrimary)
+                .padding(.horizontal, 14)
                 .frame(minHeight: 36)
                 .background(
-                    Capsule().fill(isSelected ? Theme.Color.accent : Theme.Color.surfaceElevated)
+                    Capsule().fill(isSelected ? Theme.Color.white : Theme.Color.vkChip)
                 )
                 .overlay(Capsule().stroke(isSelected ? .clear : Theme.Color.border, lineWidth: 1))
         }

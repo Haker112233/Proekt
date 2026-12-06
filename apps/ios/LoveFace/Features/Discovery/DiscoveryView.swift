@@ -170,13 +170,19 @@ struct DiscoveryView: View {
     // MARK: Кнопки
 
     /// Кнопки как в ВК: крестик слева, «Написать» по центру, сердце справа.
+    /// Кнопки в ленте — как в ВК Знакомствах: три широкие цветные пилюли
+    /// (красный крестик, фиолетовый огонёк, синий сердечко).
     private var bottomActions: some View {
         VStack {
             Spacer()
-            HStack(spacing: Theme.Spacing.md) {
-                circleButton(symbol: "xmark", color: Theme.Color.skip, size: 26) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Button {
                     swipe(.skip)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 22, weight: .medium))
                 }
+                .buttonStyle(WideActionButtonStyle(background: Theme.Color.vkSkip))
                 .accessibilityLabel("Пропустить")
 
                 Button {
@@ -184,36 +190,23 @@ struct DiscoveryView: View {
                         outreachPerson = person
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bubble.left.fill").font(.system(size: 15))
-                        Text("Написать").font(Theme.Font.bodyStrong)
-                    }
-                    .foregroundStyle(Theme.Color.textPrimary)
-                    .padding(.horizontal, Theme.Spacing.lg)
-                    .frame(height: 52)
-                    .background(Capsule().fill(Theme.Color.surfaceElevated))
-                    .overlay(Capsule().stroke(Theme.Color.border, lineWidth: 1))
+                    Image(systemName: "flame")
+                        .font(.system(size: 24, weight: .medium))
                 }
+                .buttonStyle(WideActionButtonStyle(background: Theme.Color.vkFlame))
                 .accessibilityLabel("Написать первым")
 
-                circleButton(symbol: "heart.fill", color: Theme.Color.accent, size: 26) {
+                Button {
                     swipe(.like)
+                } label: {
+                    Image(systemName: "heart")
+                        .font(.system(size: 24, weight: .medium))
                 }
+                .buttonStyle(WideActionButtonStyle(background: Theme.Color.vkLike))
                 .accessibilityLabel("Нравится")
             }
-            .padding(.bottom, Theme.Spacing.md)
-        }
-    }
-
-    private func circleButton(symbol: String, color: Color, size: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .bold))
-                .foregroundStyle(color)
-                .frame(width: 56, height: 56)
-                .background(Circle().fill(Theme.Color.surfaceElevated))
-                .overlay(Circle().stroke(Theme.Color.border, lineWidth: 1))
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.sm)
         }
     }
 

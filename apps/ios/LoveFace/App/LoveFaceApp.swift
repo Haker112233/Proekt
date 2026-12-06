@@ -9,7 +9,7 @@ struct LoveFaceApp: App {
             RootView()
                 .environment(session)
                 .preferredColorScheme(.dark)
-                .tint(Theme.Color.accent)
+                .tint(Theme.Color.white)
         }
     }
 }
@@ -22,7 +22,7 @@ struct RootView: View {
         ZStack {
             Theme.Color.background.ignoresSafeArea()
             if session.isRestoring {
-                ProgressView().tint(Theme.Color.accent)
+                ProgressView().tint(Theme.Color.white)
             } else if session.isAuthorized, session.profile == nil || session.forceOnboarding {
                 OnboardingFlowView(profile: session.profile ?? .empty(phone: SecureStore.get(SecureStore.verifiedPhone) ?? ""))
                     .transition(.opacity)
@@ -64,6 +64,6 @@ struct MainTabView: View {
                 .tabItem { Label("Настройки", systemImage: "gearshape.fill") }
                 .tag(4)
         }
-        .tint(Theme.Color.accent)
+        .tint(Theme.Color.white)
     }
 }

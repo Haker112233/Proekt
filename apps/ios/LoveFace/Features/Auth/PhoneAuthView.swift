@@ -124,7 +124,7 @@ struct PhoneAuthView: View {
                 if let error {
                     Text(error).font(Theme.Font.caption).foregroundStyle(Theme.Color.danger)
                 }
-                Text("Подойдёт любой мобильный. Другим людям номер не показывается.")
+                Text("Подойдёт любой мобильный. Другим людям номер не показывается. Аккаунтов на одном телефоне может быть сколько угодно.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
             }
@@ -165,7 +165,7 @@ struct PhoneAuthView: View {
                     Text("Код для входа: \(fallback)")
                         .font(.system(size: 26, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.Color.textPrimary)
-                    Text("Введите его вручную. Чтобы код приходил по SMS, добавьте ключ провайдера в админ-панели (5 тапов по «О приложении» в настройках).")
+                    Text("Введите его вручную. Чтобы код приходил по SMS, владелец подключает шлюз в админ-панели.")
                         .font(Theme.Font.caption2)
                         .foregroundStyle(Theme.Color.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

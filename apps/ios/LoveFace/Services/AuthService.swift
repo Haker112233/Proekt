@@ -64,13 +64,9 @@ final class AuthService {
         if let pending, pending.phone == phone, Date().timeIntervalSince(pending.sentAt) < resendCooldown {
             throw AuthError.tooSoon(seconds: canResendIn)
         }
-        // Номер занят только если анкета принадлежит ДРУГОМУ номеру.
-        // Тот же номер после выхода — это обычный повторный вход.
-        if let profile = LocalStore.shared.profile,
-           !profile.phone.isEmpty,
-           PhoneValidator.normalize(profile.phone) != phone {
-            throw AuthError.phoneBusy
-        }
+        // Аккаунтов может быть сколько угодно на одном телефоне:
+        // подтверждение номера кодом — единственное условие. Старая анкета
+        // не блокирует вход и не мешает зарегистрировать новый номер.
         let code = String(format: "%06d", Int.random(in: 0...999_999))
         pending = PendingCode(phone: phone, code: code, expiresAt: Date().addingTimeInterval(codeLifetime), sentAt: Date(), attemptsLeft: maxAttempts)
         lastDeliveryNote = nil

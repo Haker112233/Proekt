@@ -77,6 +77,9 @@ struct SettingsView: View {
             } label: {
                 Label("Выйти", systemImage: "rectangle.portrait.and.arrow.right")
             }
+
+            // Аккаунтов на телефоне может быть сколько угодно — главное SMS.
+            AccountsButton()
         }
     }
 

@@ -51,6 +51,27 @@ final class Session {
 
     func completePhone() {
         store.seedCatalogIfNeeded(includeSamples: AdminSettings.samplesEnabled)
+        // Если этот номер уже регистрировался на телефоне — сразу его анкета,
+        // иначе покажем онбординг и заполним новую.
+        let phone = AuthService.shared.verifiedPhone ?? ""
+        if let saved = store.profile(for: phone) {
+            LocalStore.shared.saveProfile(saved)
+        }
+    }
+
+    /// Войти в другой аккаунт с этого телефона: выходим из текущего,
+    /// номер подтверждаем кодом — анкета подставится сама.
+    func switchTo(_ account: UserProfile) {
+        clearOnboardingOnly()
+        AuthService.shared.clearVerification()
+        AuthService.shared.markVerified(account.phone)
+        LocalStore.shared.saveProfile(account)
+        store.seedCatalogIfNeeded(includeSamples: AdminSettings.samplesEnabled)
+    }
+
+    /// Сброс анкеты без удаления других аккаунтов.
+    func clearOnboardingOnly() {
+        store.clearCurrentProfile()
     }
 
     func completeOnboarding(_ profile: UserProfile) {

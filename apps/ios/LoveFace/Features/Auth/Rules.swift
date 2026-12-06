@@ -15,7 +15,7 @@ enum Rules {
     5. Все основные функции бесплатны: анкеты, симпатии, совпадения и переписка.
     6. За нарушение правил — предупреждение, ограничение функций или блокировка аккаунта.
 
-    Поддержка: \(AdminSettings.supportContact)
+    Официальная страница и поддержка: \(AdminSettings.officialPage) (создатель приложения)
     """
 
     static let privacy = """
@@ -37,7 +37,7 @@ enum Rules {
 
     Возраст. Сервис только для лиц 18 лет и старше.
 
-    Вопросы по данным: \(AdminSettings.supportContact)
+    Вопросы по данным и поддержка: \(AdminSettings.officialPage) — официальная страница создателя на номере \(AdminSettings.officialPhone)
     """
 
     static let consent = """
