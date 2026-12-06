@@ -25,6 +25,12 @@
 - CI-конфиг подготовлен в `docs/ci/github-actions-ci.yml.txt`. ⚠️ **Активация заблокирована:** текущему классическому токену не хватает scope `workflow`, GitHub отклонил push с файлом в `.github/workflows/`. Нужно добавить scope `workflow` в токен (Settings → Developer settings → Tokens classic → Edit) — тогда файл переместится в `.github/workflows/ci.yml` одним коммитом. Остальные этапы это не блокирует.
 - Инструкция локального запуска в `README.md`.
 
+### Этап 3 — авторизация и регистрация ✅
+- Регистрация e-mail/телефон/соц., SMS-коды (хеш, TTL, лимиты, кулдаун), сессии с ротацией и reuse-detection, 18+, документы, объединение идентичностей (Q9). Контракт — `docs/api/AUTH_API.md`.
+- `JwtAuthGuard` глобальный; `/health` и `/auth/*`-публичные маршруты открыты явно.
+- Проверено: build, unit (14), e2e на живом PostgreSQL (14 сценариев), живой smoke (регистрация → `/auth/me`, Swagger 200).
+- Не проверено/не сделано: реальные SMS и OAuth (ключей нет), e-mail-верификация письмом.
+
 ### Этап 2 — база данных и backend-каркас ✅
 - NestJS-каркас в `apps/api`: префикс `/api/v1`, ValidationPipe (whitelist), Swagger `/api/docs`, единый формат ошибок/ответов, валидация env, `PrismaModule`, ленивый `RedisModule`, `HealthModule`.
 - Границы всех доменных модулей созданы как пустые модули (реализация — Этапы 3–11; не выдаются за готовые).

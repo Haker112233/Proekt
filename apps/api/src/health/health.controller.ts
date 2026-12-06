@@ -1,5 +1,6 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Public } from '../common/decorators/auth.decorators';
 import { PrismaService } from '../prisma/prisma.service';
 
 @ApiTags('health')
@@ -7,11 +8,13 @@ import { PrismaService } from '../prisma/prisma.service';
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
+  @Public()
   @Get()
   liveness(): { status: string } {
     return { status: 'ok' };
   }
 
+  @Public()
   @Get('ready')
   async readiness(): Promise<{ status: string }> {
     if (process.env.SKIP_DB_CONNECT === 'true') {

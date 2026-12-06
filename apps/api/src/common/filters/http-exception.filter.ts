@@ -32,6 +32,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let code = 'INTERNAL_ERROR';
     let message = 'Internal server error';
     let details: unknown;
+    let explicitCode: string | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -41,7 +42,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
         code = status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR';
       } else if (typeof res === 'object' && res !== null) {
         const body = res as Record<string, unknown>;
-        code = typeof body.error === 'string' ? body.error : status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR';
+        // Прикладной код важнее статусного: AppError передаёт его в body.error.
+        explicitCode = typeof body.error === 'string' ? body.error : undefined;
+        code = explicitCode ?? (status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR');
         if (Array.isArray(body.message)) {
           details = body.message;
           message = 'Validation failed';
@@ -50,11 +53,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
           message = body.message;
         }
       }
-      if (status === HttpStatus.NOT_FOUND) code = 'NOT_FOUND';
-      if (status === HttpStatus.UNAUTHORIZED) code = 'UNAUTHORIZED';
-      if (status === HttpStatus.FORBIDDEN) code = 'FORBIDDEN';
-      if (status === HttpStatus.CONFLICT) code = 'CONFLICT';
-      if (status === HttpStatus.TOO_MANY_REQUESTS) code = 'RATE_LIMITED';
+      if (!explicitCode) {
+        if (status === HttpStatus.NOT_FOUND) code = 'NOT_FOUND';
+        if (status === HttpStatus.UNAUTHORIZED) code = 'UNAUTHORIZED';
+        if (status === HttpStatus.FORBIDDEN) code = 'FORBIDDEN';
+        if (status === HttpStatus.CONFLICT) code = 'CONFLICT';
+        if (status === HttpStatus.TOO_MANY_REQUESTS) code = 'RATE_LIMITED';
+      }
     } else {
       this.logger.error(`Unhandled exception: ${(exception as Error)?.message ?? String(exception)}`);
     }

@@ -325,6 +325,8 @@ model AuthIdentity {
   providerUserId    String
   emailSnapshot     String?
   status            AuthIdentityStatus @default(PENDING_PHONE_LINK)
+  // Пароль хранится только как bcrypt-хеш и только для EMAIL/PHONE-идентичностей.
+  passwordHash      String?
   linkedAt          DateTime?          @db.Timestamptz(6)
 
   @@unique([provider, providerUserId])
