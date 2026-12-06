@@ -102,17 +102,26 @@ struct PhoneAuthView: View {
                 Text(error).font(Theme.Font.caption).foregroundStyle(Theme.Color.danger)
             }
 
-            if let note = auth.lastDeliveryNote {
-                HStack(alignment: .top, spacing: Theme.Spacing.xs) {
-                    Image(systemName: "info.circle.fill").foregroundStyle(Theme.Color.warning)
-                    Text(note)
-                        .font(Theme.Font.caption)
+            if let fallback = auth.fallbackCode {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                    Text("SMS-шлюз не подключён")
+                        .font(Theme.Font.captionBold)
+                        .foregroundStyle(Theme.Color.warning)
+                    Text("Код для входа: \(fallback)")
+                        .font(.system(size: 26, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.Color.textPrimary)
+                    Text("Введите его вручную. Чтобы код приходил по SMS, добавьте ключ провайдера в админ-панели (5 тапов по «О приложении» в настройках).")
+                        .font(Theme.Font.caption2)
                         .foregroundStyle(Theme.Color.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(Theme.Spacing.sm)
+                .padding(Theme.Spacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surface))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.Color.warning.opacity(0.5), lineWidth: 1))
             }
+
+
 
             Button {
                 Task { await verify() }

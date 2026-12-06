@@ -52,7 +52,11 @@ final class AuthService {
         if let pending, pending.phone == phone, Date().timeIntervalSince(pending.sentAt) < resendCooldown {
             throw AuthError.tooSoon(seconds: canResendIn)
         }
-        if LocalStore.shared.profile != nil, SecureStore.get(SecureStore.verifiedPhone) != phone {
+        // Номер занят только если анкета принадлежит ДРУГОМУ номеру.
+        // Тот же номер после выхода — это обычный повторный вход.
+        if let profile = LocalStore.shared.profile,
+           !profile.phone.isEmpty,
+           PhoneValidator.normalize(profile.phone) != phone {
             throw AuthError.phoneBusy
         }
         let code = String(format: "%06d", Int.random(in: 0...999_999))

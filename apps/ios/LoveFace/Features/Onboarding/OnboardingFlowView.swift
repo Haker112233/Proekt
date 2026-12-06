@@ -18,6 +18,10 @@ struct OnboardingFlowView: View {
         _draft = State(initialValue: profile)
     }
 
+    /// Дата рождения, которую пользователь реально не менял.
+    /// (Засеяна как «25 лет назад» — показываем, но требует подтверждения.)
+    @State private var birthDateTouched = false
+
     var body: some View {
         VStack(spacing: 0) {
             progressBar
@@ -78,6 +82,7 @@ struct OnboardingFlowView: View {
                 SectionTitle(text: "Дата рождения")
                 DatePicker("", selection: $draft.birthDate, in: minimumBirthDate...maximumBirthDate, displayedComponents: .date)
                     .datePickerStyle(.wheel)
+                    .onChange(of: draft.birthDate) { _, _ in birthDateTouched = true }
                     .labelsHidden()
                     .frame(maxWidth: .infinity)
                     .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
@@ -258,7 +263,9 @@ struct OnboardingFlowView: View {
             if draft.displayName.trimmingCharacters(in: .whitespaces).count < 2 {
                 result["name"] = "Введите имя (минимум 2 символа)"
             }
-            if draft.age < AdminSettings.minimumAge {
+            if !birthDateTouched {
+                result["birthDate"] = "Укажите дату рождения — прокрутите колесо"
+            } else if draft.age < AdminSettings.minimumAge {
                 result["birthDate"] = "Сервис только для 18+: проверьте дату рождения"
             }
         case 2:

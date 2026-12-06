@@ -36,8 +36,19 @@ struct DiscoveryView: View {
                         actionTitle: "Изменить фильтры"
                     ) { showFilters = true }
                 } else {
-                    cardStack
-                    bottomActions
+                    VStack(spacing: 0) {
+                        if AdminSettings.apiBaseURL.isEmpty && AdminSettings.samplesEnabled {
+                            Label("Сервер ещё не подключён: в ленте показаны образцы анкет. Подключение — в админ-панели (5 тапов по «О приложении»).",
+                                  systemImage: "info.circle")
+                                .font(Theme.Font.caption2)
+                                .foregroundStyle(Theme.Color.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .padding(.vertical, Theme.Spacing.xs)
+                        }
+                        cardStack
+                        bottomActions
+                    }
                 }
             }
             .navigationTitle("Знакомства")
