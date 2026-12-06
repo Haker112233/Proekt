@@ -48,7 +48,7 @@ enum Theme {
     }
 }
 
-extension Color where Self == SwiftUI.Color {
+extension SwiftUI.Color {
     init(hex: UInt32) {
         let r = Double((hex >> 16) & 0xFF) / 255
         let g = Double((hex >> 8) & 0xFF) / 255

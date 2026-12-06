@@ -10,7 +10,7 @@ struct ChatDetailView: View {
 
     init(chat: ChatListItem) {
         self.chat = chat
-        _model = StateObject(wrappedValue: ChatViewModel(chatId: chat.chatId))
+        _model = StateObject(wrappedValue: ChatViewModel(chatId: chat.chatId, peerProfileId: chat.peer.profileId))
     }
 
     var body: some View {
@@ -185,6 +185,7 @@ struct MessageBubble: View {
 @MainActor
 final class ChatViewModel: ObservableObject {
     private let chatId: String
+    private let peerProfileId: String
     @Published private(set) var messages: [MessageItem] = []
     @Published private(set) var myProfileId: String = ""
     @Published private(set) var consents = CallConsents(myStatus: "UNKNOWN", peerStatus: "UNKNOWN", canCall: false, livekitConfigured: false)
@@ -203,7 +204,10 @@ final class ChatViewModel: ObservableObject {
 
     var hasMore: Bool { nextCursor != nil }
 
-    init(chatId: String) { self.chatId = chatId }
+    init(chatId: String, peerProfileId: String) {
+        self.chatId = chatId
+        self.peerProfileId = peerProfileId
+    }
 
     func load() async {
         if let me = try? await APIClient.shared.get("/profiles/me") as MyProfile {
@@ -263,11 +267,11 @@ final class ChatViewModel: ObservableObject {
 
     /// Блокировка собеседника (App Store: механизм блокировки обязателен для UGC).
     func blockPeer() async {
-        struct Body: Encodable { let profileId: String }
+        struct BlockBody: Encodable { let profileId: String }
         struct Ok: Decodable { let blocked: Bool }
-        guard !myProfileId.isEmpty else { return }
+        guard !myProfileId.isEmpty, !peerProfileId.isEmpty else { return }
         do {
-            let result: Ok = try await APIClient.shared.post("/blocks", body: Body(profileId: chat.peer.profileId))
+            let result: Ok = try await APIClient.shared.post("/blocks", body: BlockBody(profileId: peerProfileId))
             callAlertText = result.blocked ? "Пользователь заблокирован. Переписка закрыта." : "Не удалось заблокировать."
             showCallAlert = true
         } catch {
