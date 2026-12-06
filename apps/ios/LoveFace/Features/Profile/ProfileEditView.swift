@@ -9,9 +9,11 @@ struct ProfileEditView: View {
 
     @State private var draft: UserProfile
     @State private var showCity = false
+    @State private var heightText: String
 
     init(profile: UserProfile) {
         _draft = State(initialValue: profile)
+        _heightText = State(initialValue: profile.height.map(String.init) ?? "")
     }
 
     var body: some View {
@@ -53,21 +55,32 @@ struct ProfileEditView: View {
                             .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
                     }
 
-                    // Рост
+                    // Рост — вводится с клавиатуры (и стрелками тоже можно).
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         SectionTitle(text: "Рост")
-                        HStack {
-                            Text(draft.height.map { "\($0) см" } ?? "Не указан")
+                        HStack(spacing: Theme.Spacing.sm) {
+                            TextField("175", text: $heightText)
+                                .keyboardType(.numberPad)
                                 .font(Theme.Font.body)
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .frame(height: 46)
+                                .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                                .onChange(of: heightText) { _, value in
+                                    let digits = String(value.filter(\.isNumber).prefix(3))
+                                    if digits != value { heightText = digits }
+                                    draft.height = Int(digits).map { min(max($0, 120), 220) }
+                                }
+                            Text("см").foregroundStyle(Theme.Color.textSecondary)
                             Spacer()
                             Stepper("", value: Binding(
                                 get: { draft.height ?? 170 },
-                                set: { draft.height = $0 }
+                                set: { value in
+                                    draft.height = value
+                                    heightText = String(value)
+                                }
                             ), in: 120...220)
                             .labelsHidden()
                         }
-                        .padding(Theme.Spacing.md)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
                     }
 
                     // Цель

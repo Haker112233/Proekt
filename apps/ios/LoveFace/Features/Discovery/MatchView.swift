@@ -1,74 +1,61 @@
 import SwiftUI
 
-/// Экран совпадения — ключевой вау-момент приложений знакомств.
-struct MatchView: View {
+/// Карточка совпадения: не на весь экран — аккуратный баннер с фейерверком
+/// и двумя кнопками («В чат» и «Продолжить»). Надоедливые простыни убраны.
+struct MatchCard: View {
     let person: Person
-    var onChat: () -> Void
+    var onChat: (() -> Void)?
+    var onContinue: () -> Void
     @Environment(Session.self) private var session
-    @Environment(\.dismiss) private var dismiss
-
     @State private var appeared = false
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Theme.Color.accent.opacity(0.35), Theme.Color.background],
-                           startPoint: .top, endPoint: .center)
-                .ignoresSafeArea()
+            FireworksView(isActive: appeared)
 
-            VStack(spacing: Theme.Spacing.lg) {
-                Spacer()
-
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("Это взаимно!")
-                    .font(.system(size: 40, weight: .heavy, design: .rounded))
+                    .font(.system(size: 22, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
-                    .scaleEffect(appeared ? 1 : 0.6)
-                    .opacity(appeared ? 1 : 0)
 
-                Text("Вы понравились друг другу. Напишите первым — разговор начнётся сразу.")
-                    .font(Theme.Font.body)
+                HStack(spacing: -14) {
+                    AvatarView(photoID: session.profile?.photoIDs.first,
+                               name: session.profile?.displayName ?? "Вы", size: 64)
+                        .overlay(Circle().stroke(Theme.Color.accent, lineWidth: 2))
+                    AvatarView(photoID: person.mainPhotoID, name: person.displayName, size: 64)
+                        .overlay(Circle().stroke(Theme.Color.accent, lineWidth: 2))
+                }
+
+                Text("Вы понравились друг другу")
+                    .font(Theme.Font.caption)
                     .foregroundStyle(.white.opacity(0.85))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Theme.Spacing.xl)
 
-                HStack(spacing: -20) {
-                    avatar(photoID: session.profile?.photoIDs.first, name: session.profile?.displayName ?? "Вы")
-                    avatar(photoID: person.mainPhotoID, name: person.displayName)
+                HStack(spacing: Theme.Spacing.xs) {
+                    Button("В чат") { onChat?() }
+                        .buttonStyle(CompactPrimaryButtonStyle())
+                    Button("Дальше") { onContinue() }
+                        .buttonStyle(SecondaryButtonStyle(compact: true))
                 }
-                .scaleEffect(appeared ? 1 : 0.8)
-                .opacity(appeared ? 1 : 0)
-
-                Spacer()
-
-                VStack(spacing: Theme.Spacing.sm) {
-                    Button {
-                        session.showToast("Напишите \(person.displayName) первым")
-                        onChat()
-                        dismiss()
-                    } label: {
-                        Label("Написать сообщение", systemImage: "bubble.left.fill")
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-
-                    Button("Продолжить знакомиться") {
-                        onChat()
-                        dismiss()
-                    }
-                    .font(Theme.Font.bodyStrong)
-                    .foregroundStyle(.white.opacity(0.8))
-                }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.bottom, Theme.Spacing.xl)
+                .padding(.top, 2)
             }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
+                    .fill(Theme.Color.surface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
+                            .stroke(Theme.Color.accent.opacity(0.45), lineWidth: 1)
+                    )
+            )
+            .scaleEffect(appeared ? 1 : 0.85)
+            .opacity(appeared ? 1 : 0)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Theme.Spacing.md)
         .onAppear {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.65)) { appeared = true }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { appeared = true }
         }
-    }
-
-    private func avatar(photoID: String?, name: String) -> some View {
-        AvatarView(photoID: photoID, name: name, size: 120)
-            .overlay(Circle().stroke(Theme.Color.accent, lineWidth: 3))
-            .shadow(color: Theme.Color.accent.opacity(0.4), radius: 20)
     }
 }
 

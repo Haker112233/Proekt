@@ -6,6 +6,7 @@ struct LikesView: View {
     @Environment(Session.self) private var session
     @State private var segment = 0
     @State private var lastMatch: Person?
+    @State private var selectedPerson: Person?
 
     private var store: LocalStore { .shared }
 
@@ -39,9 +40,31 @@ struct LikesView: View {
             }
             .navigationTitle("Симпатии")
             .navigationBarTitleDisplayMode(.inline)
-            .fullScreenCover(item: $lastMatch) { person in
-                MatchView(person: person) { lastMatch = nil }
+            .sheet(item: $selectedPerson) { person in
+                PersonDetailsSheet(person: person, showActions: true, onDecision: { decision in
+                    if let like = likes.first(where: { $0.person.id == person.id }) {
+                        respond(like, like: decision == .like)
+                    }
+                    selectedPerson = nil
+                })
             }
+            .overlay(alignment: .top) {
+                if let person = lastMatch {
+                    MatchCard(person: person,
+                              onChat: {
+                                  if let chat = LocalStore.shared.chats.first(where: { $0.person.id == person.id }) {
+                                      session.selectTab(2)
+                                      session.openChatID = chat.id
+                                  }
+                                  lastMatch = nil
+                              },
+                              onContinue: { lastMatch = nil })
+                        .padding(.top, Theme.Spacing.xs)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(10)
+                }
+            }
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: lastMatch?.id)
         }
     }
 
@@ -111,7 +134,7 @@ struct LikesView: View {
             .padding(8)
             .accessibilityLabel("Ответить взаимностью")
         }
-        .onTapGesture { respond(like, like: true) }
+        .onTapGesture { selectedPerson = like.person }
         .contextMenu {
             Button {
                 respond(like, like: true)

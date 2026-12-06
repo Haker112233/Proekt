@@ -1,19 +1,22 @@
 import SwiftUI
 
-/// Список переписок: непрочитанные, последнее сообщение, время, закреплённые сверху.
+/// Список переписок: закреплённые сверху, непрочитанные, последнее сообщение.
 struct ChatsListView: View {
     @Environment(Session.self) private var session
     @State private var query = ""
-    @State private var showMatchHint = false
+    @State private var path: [String] = []
 
     private var chats: [Chat] {
-        let all = LocalStore.shared.chats.sorted { $0.lastActivity > $1.lastActivity }
+        let all = LocalStore.shared.chats.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return lhs.lastActivity > rhs.lastActivity
+        }
         guard !query.isEmpty else { return all }
         return all.filter { $0.person.displayName.localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if chats.isEmpty {
                     EmptyStateView(
@@ -30,7 +33,22 @@ struct ChatsListView: View {
             .background(Theme.Color.background.ignoresSafeArea())
             .navigationTitle("Чаты")
             .searchable(text: $query, prompt: "Поиск по сообщениям")
-            .onAppear { session.refreshCounts() }
+            .onAppear {
+                session.refreshCounts()
+                if let value = session.openChatID {
+                    path = [value]
+                    session.openChatID = nil
+                }
+            }
+            .onChange(of: session.openChatID) { _, value in
+                if let value {
+                    path = [value]
+                    session.openChatID = nil
+                }
+            }
+            .navigationDestination(for: String.self) { chatID in
+                ChatDetailView(chatID: chatID)
+            }
         }
     }
 
@@ -38,13 +56,18 @@ struct ChatsListView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(chats) { chat in
-                    NavigationLink {
-                        ChatDetailView(chatID: chat.id)
-                    } label: {
+                    NavigationLink(value: chat.id) {
                         row(chat)
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
+                        Button {
+                            LocalStore.shared.togglePin(chatID: chat.id)
+                            session.refreshCounts()
+                        } label: {
+                            Label(chat.isPinned ? "Открепить" : "Закрепить",
+                                  systemImage: chat.isPinned ? "pin.slash" : "pin")
+                        }
                         Button {
                             LocalStore.shared.toggleMute(chatID: chat.id)
                             session.refreshCounts()
@@ -78,10 +101,15 @@ struct ChatsListView: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
+                HStack(spacing: 4) {
                     Text(chat.person.displayName)
                         .font(Theme.Font.headline)
                         .foregroundStyle(Theme.Color.textPrimary)
+                    if chat.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.Color.accentSoft)
+                    }
                     if chat.isMuted {
                         Image(systemName: "bell.slash.fill")
                             .font(.system(size: 10))
@@ -93,7 +121,7 @@ struct ChatsListView: View {
                         .foregroundStyle(Theme.Color.textSecondary)
                 }
                 HStack {
-                    Text(chat.lastMessage?.text ?? "Совпадение — напишите первым")
+                    Text(preview(chat))
                         .font(Theme.Font.caption)
                         .foregroundStyle(chat.unreadCount > 0 ? Theme.Color.textPrimary : Theme.Color.textSecondary)
                         .lineLimit(1)
@@ -112,5 +140,14 @@ struct ChatsListView: View {
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, Theme.Spacing.sm)
         .contentShape(Rectangle())
+    }
+
+    private func preview(_ chat: Chat) -> String {
+        guard let last = chat.messages.last else { return "Совпадение — напишите первым" }
+        switch last.kind {
+        case .voice: return "Голосовое сообщение · \(Int(last.duration ?? 0)) с"
+        case .video: return "Видеокружок · \(Int(last.duration ?? 0)) с"
+        case .text: return last.text
+        }
     }
 }

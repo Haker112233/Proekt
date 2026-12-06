@@ -79,6 +79,8 @@ final class Session {
 
     /// Выбранная вкладка (нужно, чтобы кнопки «К знакомствам» переключали раздел).
     var selectedTab = 0
+    /// Чат, который нужно открыть сразу после переключения на вкладку «Чаты».
+    var openChatID: String?
 
     func selectTab(_ index: Int) { selectedTab = index }
 

@@ -82,11 +82,23 @@ struct DiscoveryView: View {
                     OnboardingFlowView(profile: profile)
                 }
             }
-            .fullScreenCover(item: $lastMatch) { person in
-                MatchView(person: person) {
-                    lastMatch = nil
+            .overlay(alignment: .top) {
+                if let person = lastMatch {
+                    MatchCard(person: person,
+                              onChat: {
+                                  if let chat = LocalStore.shared.chats.first(where: { $0.person.id == person.id }) {
+                                      session.selectTab(2)
+                                      session.openChatID = chat.id
+                                  }
+                                  lastMatch = nil
+                              },
+                              onContinue: { lastMatch = nil })
+                        .padding(.top, Theme.Spacing.xs)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(10)
                 }
             }
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: lastMatch?.id)
         }
     }
 
@@ -370,6 +382,11 @@ struct SwipeStamp: View {
 
 struct PersonDetailsSheet: View {
     let person: Person
+    /// Показать кнопки «Пропустить / Нравится» (напр. из вкладки «Симпатии»).
+    var showActions = false
+    /// Коллбэк решения — вызывается перед закрытием.
+    var onDecision: ((LikeDecision) -> Void)? = nil
+
     @Environment(\.dismiss) private var dismiss
     @Environment(Session.self) private var session
     @State private var showReport = false
@@ -428,6 +445,26 @@ struct PersonDetailsSheet: View {
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.lg)
+
+                    if showActions {
+                        HStack(spacing: Theme.Spacing.sm) {
+                            Button {
+                                onDecision?(.skip)
+                                dismiss()
+                            } label: {
+                                Label("Пропустить", systemImage: "xmark")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                            Button {
+                                onDecision?(.like)
+                                dismiss()
+                            } label: {
+                                Label("Нравится", systemImage: "heart.fill")
+                            }
+                            .buttonStyle(CompactPrimaryButtonStyle())
+                        }
+                        .padding(.horizontal, Theme.Spacing.lg)
+                    }
 
                     Button {
                         showReport = true
@@ -491,57 +528,90 @@ enum ReportReason: String, CaseIterable, Identifiable {
 
 // MARK: - Фильтры ленты
 
-/// Фильтры подбора: кого показывать и город. Меняют анкетные настройки,
-/// после применения лента пересобирается.
+/// Фильтры подбора: кого показывать, город и радиус (1…10 000 км).
 struct FeedFiltersSheet: View {
     var onApply: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(Session.self) private var session
 
+    @State private var showCity = false
+    @State private var radius: Double = 50
+    @State private var onlyMyCity = false
+
+    private let presets: [Int] = [1, 5, 10, 25, 50, 100, 200, 500, 1000, 10000]
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    // Кого показывать
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         SectionTitle(text: "Кого показывать")
                         FlowLayout(spacing: Theme.Spacing.xs) {
                             ForEach(GenderPreference.allCases) { preference in
-                                ChipView(
-                                    title: preference.title,
-                                    isSelected: session.profile?.seek == preference
-                                ) {
+                                ChipView(title: preference.title,
+                                         isSelected: session.profile?.seek == preference) {
                                     session.updateProfile { $0.seek = preference }
                                 }
                             }
                         }
                     }
 
+                    // Город
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         SectionTitle(text: "Город")
-                        if let city = session.profile?.city, !city.isEmpty {
+                        Button { showCity = true } label: {
                             HStack {
                                 Image(systemName: "mappin.and.ellipse").foregroundStyle(Theme.Color.accentSoft)
-                                Text(city)
+                                Text(session.profile?.city.isEmpty == false ? (session.profile?.city ?? "") : "Указать город")
+                                    .foregroundStyle(session.profile?.city.isEmpty == false
+                                                     ? Theme.Color.textPrimary : Theme.Color.textSecondary)
                                 Spacer()
-                                Button("Изменить") { showCity = true }
-                                    .font(Theme.Font.captionBold)
-                                    .foregroundStyle(Theme.Color.accent)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.Color.textSecondary)
                             }
+                            .font(Theme.Font.body)
                             .padding(Theme.Spacing.md)
                             .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
-                        } else {
-                            Button("Указать город") { showCity = true }
-                                .buttonStyle(SecondaryButtonStyle())
                         }
-                    }
-                    .sheet(isPresented: $showCity) {
-                        CitySearchSheet(city: Binding(
-                            get: { session.profile?.city ?? "" },
-                            set: { value in session.updateProfile { $0.city = value } }
-                        ))
+                        .buttonStyle(.plain)
                     }
 
-                    Text("Приложение не использует геолокацию постоянно: город вы указываете сами, а расстояние показывается приблизительно.")
+                    // Радиус
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        HStack {
+                            SectionTitle(text: "Радиус поиска")
+                            Spacer()
+                            Text(onlyMyCity ? "только мой город" : "\(Int(radius)) км")
+                                .font(Theme.Font.captionBold)
+                                .foregroundStyle(Theme.Color.accent)
+                        }
+
+                        Toggle(isOn: $onlyMyCity) {
+                            Text("Искать только в моём городе")
+                                .font(Theme.Font.body)
+                        }
+                        .tint(Theme.Color.accent)
+
+                        if !onlyMyCity {
+                            Slider(value: $radius, in: 1...10_000)
+                                .tint(Theme.Color.accent)
+                            FlowLayout(spacing: 6) {
+                                ForEach(presets, id: \.self) { value in
+                                    ChipView(title: value == 10_000 ? "Вся страна" : "\(value) км",
+                                             isSelected: Int(radius) == value) {
+                                        radius = Double(value)
+                                    }
+                                }
+                            }
+                            Text("Анкет за пределами радиуса: \(LocalStore.shared.hiddenByRadiusCount)")
+                                .font(Theme.Font.caption2)
+                                .foregroundStyle(Theme.Color.textSecondary)
+                        }
+                    }
+
+                    Text("Расстояние считается приблизительно по городу. Точные координаты другим не видны.")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
                 }
@@ -553,17 +623,31 @@ struct FeedFiltersSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Готово") {
+                        session.updateProfile { profile in
+                            profile.searchRadiusKm = Int(radius)
+                            profile.searchOnlyMyCity = onlyMyCity
+                        }
                         onApply()
                         dismiss()
                     }
                     .fontWeight(.semibold)
                 }
             }
+            .sheet(isPresented: $showCity) {
+                CitySearchSheet(city: Binding(
+                    get: { session.profile?.city ?? "" },
+                    set: { value in session.updateProfile { $0.city = value } }
+                ))
+            }
+            .onAppear {
+                if let profile = session.profile {
+                    radius = Double(profile.searchRadiusKm)
+                    onlyMyCity = profile.searchOnlyMyCity
+                }
+            }
         }
         .preferredColorScheme(.dark)
     }
-
-    @State private var showCity = false
 }
 
 extension Collection {

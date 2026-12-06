@@ -98,6 +98,10 @@ struct UserProfile: Codable, Identifiable, Equatable {
     /// Идентификаторы фото во внутреннем хранилище (первый — главный).
     var photoIDs: [String]
     var isHidden: Bool
+    /// Радиус поиска в километрах (1…10000).
+    var searchRadiusKm: Int
+    /// Искать только в своём городе (игнорирует радиус).
+    var searchOnlyMyCity: Bool
     var createdAt: Date
 
     var age: Int {
@@ -125,6 +129,8 @@ struct UserProfile: Codable, Identifiable, Equatable {
             interests: [],
             photoIDs: [],
             isHidden: false,
+            searchRadiusKm: 50,
+            searchOnlyMyCity: false,
             createdAt: Date()
         )
     }
@@ -177,6 +183,11 @@ struct Match: Codable, Identifiable, Equatable {
 
 // MARK: - Переписка
 
+/// Тип сообщения: текст, голосовое или видеокружок.
+enum MessageKind: String, Codable {
+    case text, voice, video
+}
+
 struct ChatMessage: Codable, Identifiable, Equatable {
     var id: String
     var chatID: String
@@ -184,7 +195,11 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var text: String
     var createdAt: Date
     var isRead: Bool
-    var isMine: Bool { false } // пересчитывается при выдаче
+    var kind: MessageKind = .text
+    /// Имя файла во внутреннем хранилище медиа (для voice/video).
+    var mediaID: String?
+    /// Длительность голосового/кружка, секунды.
+    var duration: Double?
 }
 
 struct Chat: Codable, Identifiable, Equatable {
@@ -193,6 +208,7 @@ struct Chat: Codable, Identifiable, Equatable {
     var messages: [ChatMessage]
     var unreadCount: Int
     var isMuted: Bool
+    var isPinned: Bool = false
     var createdAt: Date
 
     var lastMessage: ChatMessage? { messages.last }

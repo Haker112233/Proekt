@@ -1,13 +1,51 @@
 import Foundation
+import CryptoKit
 
-/// Настройки, которые владелец приложения задаёт в админ-панели (скрытый раздел).
+/// Настройки владельца приложения.
 ///
-/// Здесь — всё, что потом переедет на сервер: адрес API, ключи SMS-шлюза,
-/// режим демо-анкет, текст согласия, версия. Пароль админки хранится в Keychain.
+/// Доступ к админ-панели есть только у номера владельца (+79834514458) и только
+/// после ввода полного пароля (8+ символов, буквы, цифры, спецсимволы).
+/// Пароль хранится хешем SHA-256 с солью в Keychain.
 enum AdminSettings {
     private static let defaults = UserDefaults.standard
 
-    /// Загружать демо-анкеты (нужно, чтобы лента не была пустой без сервера).
+    // MARK: Владелец
+
+    /// Уникальный номер владельца: только с него открывается админ-панель.
+    static let ownerPhone = "+79834514458"
+    /// ID разработчика и роль «первый и главный».
+    static let ownerDeveloperID = 1
+    static let ownerName = "Владелец LoveFace"
+
+    static func isOwner(_ phone: String) -> Bool {
+        PhoneValidator.normalize(phone) == PhoneValidator.normalize(ownerPhone)
+    }
+
+    // MARK: Пароль админки
+
+    /// Пароль по умолчанию при первом запуске (сменить в админке).
+    static let defaultAdminPassword = "LoveFace#2026"
+
+    static var hasAdminPassword: Bool {
+        SecureStore.get(SecureStore.adminPIN) != nil
+    }
+
+    static func setAdminPassword(_ password: String) {
+        SecureStore.set(AdminPassword.hash(password), for: SecureStore.adminPIN)
+    }
+
+    static func checkAdminPassword(_ password: String) -> Bool {
+        guard let stored = SecureStore.get(SecureStore.adminPIN) else { return false }
+        return stored == AdminPassword.hash(password)
+    }
+
+    static func ensureDefaultPassword() {
+        if !hasAdminPassword { setAdminPassword(defaultAdminPassword) }
+    }
+
+    // MARK: Контент и параметры
+
+    /// Загружать демо-анкеты, чтобы лента не пустовала до подключения сервера.
     static var samplesEnabled: Bool {
         get {
             if defaults.object(forKey: "admin.samples") == nil { return true }
@@ -16,22 +54,22 @@ enum AdminSettings {
         set { defaults.set(newValue, forKey: "admin.samples") }
     }
 
-    /// Адрес API, когда появится сервер (например https://api.loveface.ru).
+    /// Адрес API, когда появится сервер.
     static var apiBaseURL: String {
         get { SecureStore.get(SecureStore.apiBaseURL) ?? "" }
         set { SecureStore.set(newValue, for: SecureStore.apiBaseURL) }
     }
 
-    /// Пароль входа в админ-панель. По умолчанию — 2468, меняется внутри.
-    static var adminPIN: String {
-        get { SecureStore.get(SecureStore.adminPIN) ?? "2468" }
-        set { SecureStore.set(newValue, for: SecureStore.adminPIN) }
-    }
-
-    /// Минимальный возраст (18+ по закону и правилам магазинов).
+    /// Минимальный возраст (по умолчанию 18).
     static var minimumAge: Int {
         get { defaults.object(forKey: "admin.minAge") == nil ? 18 : defaults.integer(forKey: "admin.minAge") }
         set { defaults.set(newValue, forKey: "admin.minAge") }
+    }
+
+    /// Радиус поиска по умолчанию для новых анкет (км).
+    static var defaultRadiusKm: Int {
+        get { defaults.object(forKey: "admin.defaultRadius") == nil ? 50 : defaults.integer(forKey: "admin.defaultRadius") }
+        set { defaults.set(newValue, forKey: "admin.defaultRadius") }
     }
 
     static var supportContact: String {
@@ -39,16 +77,36 @@ enum AdminSettings {
         set { defaults.set(newValue, forKey: "admin.support") }
     }
 
-    /// Не сбрасывать доступ в админку при удалении аккаунта (чтобы владелец не потерял настройки).
-    static func keepAdminAccess() {
-        // Пароль и SMS-ключи остаются в Keychain; API-адрес тоже.
-        // Сбрасываются только пользовательские данные через LocalStore.deleteAccount().
-    }
-
     static var smsSummary: String {
         let config = SMSService.config()
-        if config.provider == .none { return "Только локальный код" }
-        if config.token.isEmpty { return "\(config.provider.title): нет ключа" }
+        if config.provider == .none { return "только локальный код" }
+        if config.token.isEmpty { return "\(config.provider.title): ключ не задан" }
         return "\(config.provider.title): ключ задан"
+    }
+
+    /// Доступ в админку не сбрасывается при удалении аккаунта:
+    /// пароль и ключи живут в Keychain отдельно от пользовательских данных.
+    static func keepAdminAccess() {}
+}
+
+/// Хеширование пароля: SHA-256 с солью.
+enum AdminPassword {
+    private static let salt = "loveface.owner.salt.v1"
+
+    static func hash(_ password: String) -> String {
+        let data = Data((salt + password).utf8)
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Проверка требований: 8+ символов, оба регистра, цифра, спецсимвол.
+    static func validate(_ password: String) -> String? {
+        if password.count < 8 { return "Минимум 8 символов" }
+        if password.rangeOfCharacter(from: .uppercaseLetters) == nil { return "Нужна заглавная буква" }
+        if password.rangeOfCharacter(from: .lowercaseLetters) == nil { return "Нужна строчная буква" }
+        if password.rangeOfCharacter(from: .decimalDigits) == nil { return "Нужна цифра" }
+        if password.rangeOfCharacter(from: .punctuationCharacters.union(.symbols)) == nil {
+            return "Нужен символ, например # или !"
+        }
+        return nil
     }
 }

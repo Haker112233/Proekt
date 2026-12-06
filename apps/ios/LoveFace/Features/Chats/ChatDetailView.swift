@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 /// Переписка: сообщения, отметка о прочтении, меню (уведомления, жалоба, блокировка),
 /// быстрые ответы в пустом чате — чтобы было просто начать разговор.
@@ -10,7 +11,9 @@ struct ChatDetailView: View {
     @State private var showReport = false
     @State private var showBlockConfirm = false
     @State private var showDetails = false
+    @State private var showProfile = false
     @State private var scrollID: String?
+    @State private var recorder = MediaRecorder()
 
     private var chat: Chat? { LocalStore.shared.chat(id: chatID) }
 
@@ -30,6 +33,7 @@ struct ChatDetailView: View {
                         .padding(Theme.Spacing.md)
                     }
                     .scrollDismissesKeyboard(.interactively)
+                    .dismissKeyboardOnTap()
                     .onChange(of: chat.messages.count) { _, _ in
                         if let last = chat.messages.last {
                             withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -41,14 +45,45 @@ struct ChatDetailView: View {
                         session.refreshCounts()
                     }
                 }
-                composer(chat)
+                if recorder.isRecording {
+                    recordingBar
+                } else {
+                    composer(chat)
+                }
             } else {
                 EmptyStateView(symbol: "bubble.left", title: "Чат не найден", message: "Возможно, переписка удалена.")
             }
         }
         .background(Theme.Color.background.ignoresSafeArea())
-        .navigationTitle(chat?.person.displayName ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Button {
+                    showProfile = true
+                } label: {
+                    HStack(spacing: 6) {
+                        AvatarView(photoID: chat?.person.mainPhotoID, name: chat?.person.displayName ?? "?", size: 28)
+                        VStack(spacing: 0) {
+                            Text(chat?.person.displayName ?? "")
+                                .font(Theme.Font.captionBold)
+                                .foregroundStyle(Theme.Color.textPrimary)
+                            if chat?.person.isOnline == true {
+                                Text("онлайн").font(.system(size: 10)).foregroundStyle(Theme.Color.success)
+                            }
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Theme.Color.textSecondary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .sheet(isPresented: $showProfile) {
+            if let person = chat?.person {
+                PersonDetailsSheet(person: person)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -58,6 +93,16 @@ struct ChatDetailView: View {
                     } label: {
                         Label((chat?.isMuted ?? false) ? "Включить уведомления" : "Отключить уведомления",
                               systemImage: (chat?.isMuted ?? false) ? "bell" : "bell.slash")
+                    }
+                    Button {
+                        LocalStore.shared.togglePin(chatID: chatID)
+                        session.refreshCounts()
+                    } label: {
+                        Label((chat?.isPinned ?? false) ? "Открепить чат" : "Закрепить чат",
+                              systemImage: (chat?.isPinned ?? false) ? "pin.slash" : "pin")
+                    }
+                    Button { showProfile = true } label: {
+                        Label("Открыть профиль", systemImage: "person.crop.circle")
                     }
                     Button { showReport = true } label: {
                         Label("Пожаловаться", systemImage: "exclamationmark.bubble")
@@ -154,6 +199,22 @@ struct ChatDetailView: View {
 
     private func composer(_ chat: Chat) -> some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
+            Menu {
+                Button {
+                    startVoice()
+                } label: {
+                    Label("Голосовое сообщение", systemImage: "waveform")
+                }
+                Button {
+                    startVoice()
+                } label: {
+                    Label("Видеокружок (записать видео)", systemImage: "video.circle")
+                }
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(Theme.Color.accent)
+            }
             TextField("Сообщение", text: $draft, axis: .vertical)
                 .lineLimit(1...5)
                 .font(Theme.Font.body)
@@ -181,6 +242,41 @@ struct ChatDetailView: View {
         draft = ""
         session.refreshCounts()
     }
+
+    /// Панель записи: таймер, отмена и отправка.
+    private var recordingBar: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Circle().fill(Theme.Color.danger).frame(width: 10, height: 10)
+            Text(String(format: "%0.1f с", recorder.seconds))
+                .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Theme.Color.textPrimary)
+            Spacer()
+            Button("Отмена") { recorder.cancel() }
+                .font(Theme.Font.captionBold)
+                .foregroundStyle(Theme.Color.textSecondary)
+            Button {
+                stopRecording()
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 32))
+                    .foregroundStyle(Theme.Color.accent)
+            }
+            .accessibilityLabel("Отправить запись")
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.xs)
+        .background(Theme.Color.surface)
+    }
+
+    private func startVoice() {
+        recorder.startVoice()
+    }
+
+    private func stopRecording() {
+        guard let result = recorder.stopVoice() else { return }
+        LocalStore.shared.sendMedia(.voice, mediaID: result.id, duration: result.duration, in: chatID)
+        session.refreshCounts()
+    }
 }
 
 /// Пузырь сообщения: мои справа с градиентом, чужие слева с аватаром.
@@ -199,6 +295,15 @@ struct MessageBubble: View {
             }
 
             VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
+                if message.kind == .voice, let mediaID = message.mediaID {
+                    VoiceBubble(mediaID: mediaID, duration: message.duration ?? 0, isMine: isMine)
+                } else if message.kind == .video, let mediaID = message.mediaID {
+                    Text("Видеокружок · \(Int(message.duration ?? 0)) с")
+                        .font(Theme.Font.caption)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Theme.Color.surfaceElevated))
+                } else {
                 Text(message.text)
                     .font(Theme.Font.body)
                     .foregroundStyle(isMine ? .white : Theme.Color.textPrimary)
@@ -214,6 +319,7 @@ struct MessageBubble: View {
                         }
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
                 Text(message.createdAt.formatted(date: .omitted, time: .shortened))
                     .font(Theme.Font.caption2)
                     .foregroundStyle(Theme.Color.textSecondary)
@@ -221,6 +327,85 @@ struct MessageBubble: View {
             }
 
             if !isMine { Spacer(minLength: 60) }
+        }
+    }
+}
+
+/// Голосовое сообщение: кнопка «плей» и длительность. Плеер — AVPlayer.
+struct VoiceBubble: View {
+    let mediaID: String
+    let duration: Double
+    let isMine: Bool
+    @State private var player: AVAudioPlayer?
+    @State private var playing = false
+    @State private var progress: Double = 0
+    @State private var timer: Timer?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Button {
+                toggle()
+            } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(isMine ? .white : Theme.Color.accent)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(isMine ? .white.opacity(0.22) : Theme.Color.surface))
+            }
+            Waveform(progress: progress)
+                .frame(width: 96, height: 22)
+            Text(String(format: "%0.0f:%02.0f", duration / 60, duration.truncatingRemainder(dividingBy: 60)))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(isMine ? .white.opacity(0.85) : Theme.Color.textSecondary)
+        }
+        .padding(.horizontal, Theme.Spacing.sm)
+        .padding(.vertical, 8)
+        .background(
+            Group { isMine ? Theme.Color.accentGradient : LinearGradient(colors: [Theme.Color.surfaceElevated], startPoint: .top, endPoint: .bottom) }
+        )
+        .clipShape(Capsule())
+        .onDisappear { stop() }
+    }
+
+    private func toggle() {
+        if playing { stop(); return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        guard let url = MediaStore.shared.url(mediaID), let audio = try? AVAudioPlayer(contentsOf: url) else { return }
+        player = audio
+        audio.play()
+        playing = true
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            Task { @MainActor in
+                guard let player else { return }
+                progress = player.duration > 0 ? player.currentTime / player.duration : 0
+                if !player.isPlaying { stop() }
+            }
+        }
+    }
+
+    private func stop() {
+        player?.stop()
+        player = nil
+        playing = false
+        progress = 0
+        timer?.invalidate()
+    }
+}
+
+/// Простая «волна» прогресса воспроизведения.
+struct Waveform: View {
+    let progress: Double
+    var body: some View {
+        GeometryReader { proxy in
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(0..<18, id: \.self) { index in
+                    let played = Double(index) / 18 <= progress
+                    Capsule()
+                        .fill(played ? Theme.Color.accent : Theme.Color.textSecondary.opacity(0.45))
+                        .frame(width: 3, height: CGFloat(6 + (index * 7) % 14))
+                }
+            }
+            .frame(maxHeight: .infinity)
         }
     }
 }

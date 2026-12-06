@@ -9,7 +9,6 @@ struct SettingsView: View {
     @State private var showDeleteConfirm = false
     @State private var showLogoutConfirm = false
     @State private var showAdmin = false
-    @State private var adminTapCount = 0
     @State private var notificationsOn = true
     @State private var showOnMap = true
 
@@ -20,6 +19,7 @@ struct SettingsView: View {
                 privacySection
                 notificationsSection
                 documentsSection
+                if isOwner { ownerSection }
                 dangerSection
                 versionFooter
             }
@@ -129,11 +129,7 @@ struct SettingsView: View {
                 Label("Лицензия App Store", systemImage: "app.badge")
             }
             Button {
-                adminTapCount += 1
-                if adminTapCount >= 5 {
-                    adminTapCount = 0
-                    showAdmin = true
-                }
+                showAdmin = true
             } label: {
                 HStack {
                     Label("О приложении", systemImage: "info.circle")
@@ -141,6 +137,29 @@ struct SettingsView: View {
                     Text(AppInfo.version).foregroundStyle(Theme.Color.textSecondary)
                 }
             }
+        }
+    }
+
+    private var isOwner: Bool {
+        AdminSettings.isOwner(SecureStore.get(SecureStore.verifiedPhone) ?? "")
+    }
+
+    /// Виден только владельцу приложения.
+    private var ownerSection: some View {
+        Section {
+            Button { showAdmin = true } label: {
+                HStack {
+                    Label("Админ-панель", systemImage: "crown.fill")
+                        .foregroundStyle(Theme.Color.accent)
+                    Spacer()
+                    Text("владелец").font(Theme.Font.caption2).foregroundStyle(Theme.Color.accentSoft)
+                }
+            }
+            Text("ID разработчика: \(AdminSettings.ownerDeveloperID). Сервер, SMS-шлюз, контент и пароль — внутри.")
+                .font(Theme.Font.caption2)
+                .foregroundStyle(Theme.Color.textSecondary)
+        } header: {
+            Text("Для разработчика")
         }
     }
 

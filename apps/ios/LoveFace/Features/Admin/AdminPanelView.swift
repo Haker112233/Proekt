@@ -1,26 +1,26 @@
 import SwiftUI
 import Security
 
-/// Админ-панель владельца приложения. Открывается долгим нажатием на «О приложении»
-/// в настройках (5 тапов) и вводом PIN-кода.
-///
-/// Здесь настраивается всё, что потом переедет на сервер:
-/// — адрес API;
-/// — SMS-шлюз (SMS.RU / Twilio) и ключ;
-/// — демо-анкеты (чтобы лента не пустовала до подключения сервера);
-/// — поддержка, минимальный возраст, сброс данных.
+/// Вход в админ-панель. Доступен только владельцу:
+/// номер совпадает с номером в сессии, и введён полный пароль.
 struct AdminPanelView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Session.self) private var session
 
+    @State private var password = ""
+    @State private var error: String?
     @State private var unlocked = false
-    @State private var pin = ""
-    @State private var pinError: String?
+
+    private var ownerPhone: String { SecureStore.get(SecureStore.verifiedPhone) ?? "" }
+
+    private var isOwner: Bool { AdminSettings.isOwner(ownerPhone) }
 
     var body: some View {
         NavigationStack {
             Group {
-                if unlocked {
+                if !isOwner {
+                    notOwner
+                } else if unlocked {
                     AdminSettingsView()
                 } else {
                     unlockScreen
@@ -37,45 +37,62 @@ struct AdminPanelView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var unlockScreen: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 44))
-                .foregroundStyle(Theme.Color.accentSoft)
-            Text("Доступ владельца")
-                .font(Theme.Font.title2)
-            Text("Введите PIN-код. По умолчанию — 2468, его можно сменить внутри.")
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Color.textSecondary)
-                .multilineTextAlignment(.center)
+    // MARK: Не владелец
 
-            SecureField("PIN", text: $pin)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .font(Theme.Font.title2)
-                .padding()
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
-                .frame(maxWidth: 200)
-
-            if let pinError {
-                Text(pinError).font(Theme.Font.caption).foregroundStyle(Theme.Color.danger)
-            }
-
-            Button("Войти") {
-                if pin == AdminSettings.adminPIN {
-                    unlocked = true
-                    pinError = nil
-                } else {
-                    pinError = "Неверный PIN"
-                    pin = ""
-                }
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .frame(maxWidth: 200)
-        }
-        .padding(Theme.Spacing.lg)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var notOwner: some View {
+        EmptyStateView(
+            symbol: "lock.fill",
+            title: "Доступ закрыт",
+            message: "Админ-панель доступна только владельцу приложения."
+        )
         .background(Theme.Color.background.ignoresSafeArea())
+    }
+
+    // MARK: Вход
+
+    private var unlockScreen: some View {
+        ScrollView {
+            VStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(Theme.Color.accentSoft)
+                    .padding(.top, Theme.Spacing.xl)
+
+                Text("Владелец LoveFace")
+                    .font(Theme.Font.title2)
+                    .foregroundStyle(Theme.Color.textPrimary)
+                Text("Номер подтверждён: \(PhoneValidator.formatted(ownerPhone))\nID разработчика: \(AdminSettings.ownerDeveloperID) — главный аккаунт")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textSecondary)
+                    .multilineTextAlignment(.center)
+
+                LabeledField(
+                    title: "Пароль",
+                    placeholder: "Пароль администратора",
+                    text: $password,
+                    secure: true,
+                    errorText: error,
+                    caption: "Буквы, цифры и символы. По умолчанию: \(AdminSettings.defaultAdminPassword) — смените его внутри."
+                )
+
+                Button("Войти") { unlock() }
+                    .buttonStyle(PrimaryButtonStyle(isLoading: false, enabled: password.count >= 4))
+                    .disabled(password.count < 4)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.Color.background.ignoresSafeArea())
+        .onAppear { AdminSettings.ensureDefaultPassword() }
+    }
+
+    private func unlock() {
+        if AdminSettings.checkAdminPassword(password) {
+            unlocked = true
+            error = nil
+        } else {
+            error = "Неверный пароль"
+            password = ""
+        }
     }
 }
 
@@ -90,18 +107,33 @@ struct AdminSettingsView: View {
     @State private var smsFrom = SecureStore.get(SecureStore.smsFrom) ?? ""
     @State private var samples = AdminSettings.samplesEnabled
     @State private var support = AdminSettings.supportContact
-    @State private var newPIN = ""
+    @State private var radius = AdminSettings.defaultRadiusKm
+    @State private var newPassword = ""
     @State private var status: String?
     @State private var showResetConfirm = false
 
     var body: some View {
         Form {
             Section {
+                HStack {
+                    Image(systemName: "crown.fill").foregroundStyle(Theme.Color.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Вы — владелец приложения").font(Theme.Font.bodyStrong)
+                        Text("ID разработчика \(AdminSettings.ownerDeveloperID) · \(PhoneValidator.formatted(AdminSettings.ownerPhone))")
+                            .font(Theme.Font.caption2)
+                            .foregroundStyle(Theme.Color.textSecondary)
+                    }
+                }
+            } header: {
+                Text("Роль")
+            }
+
+            Section {
                 TextField("https://api.loveface.ru", text: $apiURL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Text("Пока сервер не подключён, приложение работает самостоятельное: анкеты, симпатии и переписка хранятся на устройстве. Когда появится сервер — впишите адрес, и данные начнут синхронизироваться.")
+                Text("Пока адрес пуст, приложение работает само: анкеты, симпатии и переписка хранятся на устройстве. Когда купите сервер — впишите адрес, и данные начнут синхронизироваться.")
                     .font(Theme.Font.caption2)
                     .foregroundStyle(Theme.Color.textSecondary)
             } header: {
@@ -118,23 +150,23 @@ struct AdminSettingsView: View {
                     .font(Theme.Font.caption2)
                     .foregroundStyle(Theme.Color.textSecondary)
 
-                if provider == .smsru || provider == .twilio || provider == .automatic {
+                if provider != .none {
                     SecureField(provider == .twilio ? "AccountSID:AuthToken" : "api_id", text: $smsToken)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField(provider == .twilio ? "+12025550123" : "Отправитель (необязательно)", text: $smsFrom)
                 }
 
-                Text("Без настроенного шлюза код подтверждения показывается на экране — приложение остаётся рабочим, но для публикации в магазине нужен реальный SMS-провайдер.")
-                    .font(Theme.Font.caption2)
-                    .foregroundStyle(Theme.Color.textSecondary)
+                Button("Отправить тестовое SMS") { Task { await testSMS() } }
+                .disabled(smsToken.isEmpty)
             } header: {
-                Text("SMS-код подтверждения")
+                Text("SMS-код для регистрации")
             }
 
             Section {
                 Toggle("Показывать анкеты для демонстрации", isOn: $samples)
-                Text("Выключите перед публикацией: люди должны видеть только реальные анкеты.")
+                Stepper("Радиус по умолчанию: \(radius) км", value: $radius, in: 1...10_000)
+                Text("Демо-анкеты нужны, чтобы лента не была пустой до подключения сервера. Перед публикацией выключите.")
                     .font(Theme.Font.caption2)
                     .foregroundStyle(Theme.Color.textSecondary)
             } header: {
@@ -146,25 +178,18 @@ struct AdminSettingsView: View {
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
             } header: {
-                Text("Поддержка")
+                Text("Поддержка и документы")
             }
 
             Section {
-                SecureField("Новый PIN (4–8 цифр)", text: $newPIN)
-                    .keyboardType(.numberPad)
-                Button("Сменить PIN") {
-                    let trimmed = newPIN.trimmingCharacters(in: .whitespaces)
-                    if trimmed.count >= 4 && trimmed.allSatisfy(\.isNumber) {
-                        AdminSettings.adminPIN = trimmed
-                        newPIN = ""
-                        status = "PIN обновлён"
-                    } else {
-                        status = "PIN: 4–8 цифр"
-                    }
-                }
-                .disabled(newPIN.count < 4)
+                SecureField("Новый пароль", text: $newPassword)
+                Button("Сменить пароль") { changePassword() }
+                    .disabled(newPassword.isEmpty)
+                Text("Требования: 8+ символов, заглавные и строчные буквы, цифра, символ. Хранится хешем в Keychain.")
+                    .font(Theme.Font.caption2)
+                    .foregroundStyle(Theme.Color.textSecondary)
             } header: {
-                Text("Безопасность")
+                Text("Пароль администратора")
             }
 
             Section {
@@ -173,20 +198,17 @@ struct AdminSettingsView: View {
                 } label: {
                     Label("Диагностика", systemImage: "stethoscope")
                 }
-            } header: {
-                Text("Проверка")
             }
 
             Section {
                 Button("Сохранить настройки") { save() }
                     .fontWeight(.semibold)
-                Button("Проверить SMS-шлюз") { Task { await testSMS() } }
                 if let status {
                     Text(status).font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
                 }
                 Button("Сбросить данные приложения", role: .destructive) { showResetConfirm = true }
             } footer: {
-                Text("Адрес сервера, ключи и PIN хранятся в Keychain устройства. После подключения сервера эти настройки переедут в админ-панель на сервере.")
+                Text("Адрес сервера, ключи и пароль хранятся в Keychain на устройстве владельца.")
                     .font(Theme.Font.caption2)
             }
         }
@@ -209,27 +231,34 @@ struct AdminSettingsView: View {
         SecureStore.set(smsFrom, for: SecureStore.smsFrom)
         AdminSettings.samplesEnabled = samples
         AdminSettings.supportContact = support.trimmingCharacters(in: .whitespacesAndNewlines)
-        if samples {
-            LocalStore.shared.seedCatalogIfNeeded(includeSamples: true)
+        AdminSettings.defaultRadiusKm = radius
+        if samples { LocalStore.shared.seedCatalogIfNeeded(includeSamples: true) }
+        status = "Сохранено · SMS: \(AdminSettings.smsSummary)"
+    }
+
+    private func changePassword() {
+        if let problem = AdminPassword.validate(newPassword) {
+            status = problem
+            return
         }
-        status = "Сохранено. \(AdminSettings.smsSummary)"
+        AdminSettings.setAdminPassword(newPassword)
+        newPassword = ""
+        status = "Пароль обновлён"
     }
 
     private func testSMS() async {
-        guard !smsToken.isEmpty else {
-            status = "Сначала укажите ключ провайдера"
-            return
-        }
         SecureStore.set(provider.rawValue, for: SecureStore.smsProvider)
         SecureStore.set(smsToken, for: SecureStore.smsToken)
         SecureStore.set(smsFrom, for: SecureStore.smsFrom)
         status = "Отправляю тестовое SMS…"
-        let error = await SMSService.send(code: "123456", to: SecureStore.get(SecureStore.verifiedPhone) ?? "+79990000000")
+        let error = await SMSService.send(code: "123456", to: AdminSettings.ownerPhone)
         status = error == nil ? "Тестовое SMS отправлено" : "Ошибка: \(error ?? "")"
     }
 }
 
-/// Диагностика — отвечает на вопрос «почему не пускает».
+// MARK: - Диагностика
+
+/// Отвечает на вопрос «почему не пускает»: канал SMS, Keychain, сессия.
 struct AdminDiagnosticsView: View {
     @State private var phone = ""
     @State private var code = ""
@@ -246,41 +275,17 @@ struct AdminDiagnosticsView: View {
                         .keyboardType(.phonePad)
                         .padding(Theme.Spacing.md)
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
-                    HStack {
-                        Button("Запросить код") {
-                            Task {
-                                do {
-                                    try await AuthService.shared.requestCode(phone: phone)
-                                    add("Код запрошен для \(AuthService.shared.pending?.phone ?? phone)")
-                                    if let fallback = AuthService.shared.fallbackCode {
-                                        add("SMS не отправлена → код на экране: \(fallback)")
-                                    } else {
-                                        add("SMS отправлена через \(SMSService.config().provider.title)")
-                                    }
-                                } catch {
-                                    add("Ошибка: \((error as? LocalizedError)?.errorDescription ?? "неизвестно")")
-                                }
-                            }
-                        }
-                        Spacer()
-                        Button("Подтвердить") {
-                            Task {
-                                do {
-                                    try AuthService.shared.verify(code)
-                                    add("Вход подтверждён. Телефон в сессии: \(AuthService.shared.verifiedPhone ?? "-")")
-                                } catch {
-                                    add("Ошибка кода: \((error as? LocalizedError)?.errorDescription ?? "неизвестно")")
-                                }
-                            }
-                        }
-                        .disabled(code.isEmpty)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-
                     TextField("Код из SMS (или с экрана)", text: $code)
                         .keyboardType(.numberPad)
                         .padding(Theme.Spacing.md)
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Button("Запросить код") { Task { await request() } }
+                            .buttonStyle(SecondaryButtonStyle())
+                        Button("Подтвердить") { verify() }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .disabled(code.isEmpty)
+                    }
                 }
                 .cardStyle()
 
@@ -297,10 +302,6 @@ struct AdminDiagnosticsView: View {
                     }
                     .cardStyle()
                 }
-
-                Text("Пришлите этот журнал, если что-то не работает — по нему видно, где именно останавливается вход.")
-                    .font(Theme.Font.caption2)
-                    .foregroundStyle(Theme.Color.textSecondary)
             }
             .padding(Theme.Spacing.md)
         }
@@ -312,13 +313,12 @@ struct AdminDiagnosticsView: View {
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             SectionTitle(text: "Состояние")
-            row("Каналы SMS", AdminSettings.smsSummary)
+            row("Канал SMS", AdminSettings.smsSummary)
             row("Keychain", SecureStore.keychainStatus == errSecSuccess ? "работает" : "код \(SecureStore.keychainStatus)")
-            row("Сессия в памяти", AuthService.shared.isPhoneVerified
-                ? "номер подтверждён: \(AuthService.shared.verifiedPhone ?? "")"
-                : "не подтверждалась")
+            row("Сессия", AuthService.shared.isPhoneVerified ? "подтверждена" : "нет")
+            row("Владелец", AdminSettings.isOwner(SecureStore.get(SecureStore.verifiedPhone) ?? "") ? "да" : "нет")
             row("Анкета", LocalStore.shared.profile == nil ? "не заполнена" : "есть")
-            row("Анкеты в каталоге", "\(LocalStore.shared.catalog.count)")
+            row("Каталог", "\(LocalStore.shared.catalog.count) анкет")
             row("Версия", "\(AppInfo.version) (\(AppInfo.build))")
             row("Сервер", AdminSettings.apiBaseURL.isEmpty ? "не подключён" : AdminSettings.apiBaseURL)
         }
@@ -332,6 +332,29 @@ struct AdminDiagnosticsView: View {
             Text(value).foregroundStyle(Theme.Color.textPrimary).multilineTextAlignment(.trailing)
         }
         .font(Theme.Font.caption)
+    }
+
+    private func request() async {
+        do {
+            try await AuthService.shared.requestCode(phone: phone)
+            add("Код запрошен: \(AuthService.shared.pending?.phone ?? PhoneValidator.normalize(phone))")
+            if let fallback = AuthService.shared.fallbackCode {
+                add("SMS не отправлена → код на экране: \(fallback)")
+            } else {
+                add("SMS отправлена через \(SMSService.config().provider.title)")
+            }
+        } catch {
+            add("Ошибка: \((error as? LocalizedError)?.errorDescription ?? "неизвестно")")
+        }
+    }
+
+    private func verify() {
+        do {
+            try AuthService.shared.verify(code)
+            add("Вход подтверждён: \(AuthService.shared.verifiedPhone ?? "-")")
+        } catch {
+            add("Ошибка кода: \((error as? LocalizedError)?.errorDescription ?? "неизвестно")")
+        }
     }
 
     private func add(_ line: String) {

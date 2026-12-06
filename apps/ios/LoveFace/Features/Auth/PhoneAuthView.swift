@@ -18,6 +18,19 @@ struct PhoneAuthView: View {
 
     private enum Step { case phone, code }
 
+    @State private var countryCode = "7"
+
+    /// Полный номер: код страны + введённые цифры.
+    private var fullPhone: String {
+        let digits = phone.filter(\.isNumber)
+        return "+" + countryCode + digits
+    }
+
+    /// Пересобирает номер при смене кода страны, сохраняя местные цифры.
+    static func mask(_ phone: String, code: String) -> String {
+        String(phone.filter(\.isNumber).prefix(code == "7" ? 10 : 12))
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
@@ -61,7 +74,7 @@ struct PhoneAuthView: View {
 
             Text(step == .phone
                  ? "Знакомства рядом. Вход по номеру телефона — без паролей и лишних анкет."
-                 : "Мы отправили код на \(PhoneValidator.formatted(phone)). Введите 6 цифр из SMS.")
+                 : "Мы отправили код на \(PhoneValidator.formatted(fullPhone)). Введите 6 цифр из SMS.")
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.Color.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -72,23 +85,56 @@ struct PhoneAuthView: View {
 
     private var phoneStep: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            LabeledField(
-                title: "Номер телефона",
-                placeholder: "+7 999 123-45-67",
-                text: $phone,
-                keyboard: .phonePad,
-                contentType: .telephoneNumber,
-                errorText: error,
-                caption: "Подойдёт любой мобильный. Номер видят только модераторы — другим людям он не показывается."
-            )
+            // Номер: «+7» подставляется автоматически, код страны можно сменить.
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("Номер телефона")
+                    .font(Theme.Font.captionBold)
+                    .foregroundStyle(Theme.Color.textSecondary)
+                HStack(spacing: Theme.Spacing.xs) {
+                    Menu {
+                        Button("+7 Россия / Казахстан") { countryCode = "7"; phone = Self.mask(phone, code: "7") }
+                        Button("+375 Беларусь") { countryCode = "375"; phone = Self.mask(phone, code: "375") }
+                        Button("+380 Украина") { countryCode = "380"; phone = Self.mask(phone, code: "380") }
+                        Button("+49 Германия") { countryCode = "49"; phone = Self.mask(phone, code: "49") }
+                        Button("+972 Израиль") { countryCode = "972"; phone = Self.mask(phone, code: "972") }
+                        Button("+995 Грузия") { countryCode = "995"; phone = Self.mask(phone, code: "995") }
+                        Button("+374 Армения") { countryCode = "374"; phone = Self.mask(phone, code: "374") }
+                        Button("+994 Азербайджан") { countryCode = "994"; phone = Self.mask(phone, code: "994") }
+                        Button("+1 США / Канада") { countryCode = "1"; phone = Self.mask(phone, code: "1") }
+                        Button("+44 Великобритания") { countryCode = "44"; phone = Self.mask(phone, code: "44") }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("+\(countryCode)")
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                        }
+                        .font(Theme.Font.bodyStrong)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(height: 46)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                    }
+                    TextField("999 123-45-67", text: $phone)
+                        .keyboardType(.numberPad)
+                        .textContentType(.telephoneNumber)
+                        .font(Theme.Font.body)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(height: 46)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                }
+                if let error {
+                    Text(error).font(Theme.Font.caption).foregroundStyle(Theme.Color.danger)
+                }
+                Text("Подойдёт любой мобильный. Другим людям номер не показывается.")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
 
             Button {
                 Task { await sendCode() }
             } label: {
                 Text("Получить код")
             }
-            .buttonStyle(PrimaryButtonStyle(isLoading: isSending, enabled: PhoneValidator.isValid(phone)))
-            .disabled(!PhoneValidator.isValid(phone) || isSending)
+            .buttonStyle(CompactPrimaryButtonStyle(isLoading: isSending, enabled: PhoneValidator.isValid(fullPhone)))
+            .disabled(!PhoneValidator.isValid(fullPhone) || isSending)
 
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "lock.shield.fill")
@@ -190,7 +236,7 @@ struct PhoneAuthView: View {
         error = nil
         isSending = true
         do {
-            try await auth.requestCode(phone: phone)
+            try await auth.requestCode(phone: fullPhone)
             step = .code
             code = ""
             startTimer()

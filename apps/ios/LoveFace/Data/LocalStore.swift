@@ -50,13 +50,26 @@ final class LocalStore {
         return try? decoder.decode(T.self, from: data)
     }
 
+    /// Профиль, сохранённый до появления новых полей (радиус, «только мой город»),
+    /// читаем с подстановкой значений по умолчанию, а не теряем.
+    private func readProfile() -> UserProfile? {
+        guard let data = try? Data(contentsOf: url("profile")) else { return nil }
+        if let value = try? decoder.decode(UserProfile.self, from: data) { return value }
+        // Старый формат: добираем недостающее вручную.
+        guard var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if json["searchRadiusKm"] == nil { json["searchRadiusKm"] = 50 }
+        if json["searchOnlyMyCity"] == nil { json["searchOnlyMyCity"] = false }
+        guard let patched = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? decoder.decode(UserProfile.self, from: patched)
+    }
+
     private func write<T: Encodable>(_ value: T, to name: String) {
         guard let data = try? encoder.encode(value) else { return }
         try? data.write(to: url(name), options: .atomic)
     }
 
     private func load() {
-        profile = read("profile", as: UserProfile.self)
+        profile = readProfile()
         catalog = read("catalog", as: [Person].self) ?? []
         decisions = read("decisions", as: [String: LikeDecision].self) ?? [:]
         incoming = read("incoming", as: [IncomingLike].self) ?? []
@@ -86,14 +99,30 @@ final class LocalStore {
 
     // MARK: Лента
 
-    /// Анкеты к показу: не я, не скрытые, подходящий пол, ещё не оценены.
+    /// Анкеты к показу: не я, подходящий пол, в пределах радиуса, ещё не оценены.
     var feed: [Person] {
         guard let me = profile else { return [] }
+        return catalog.filter { person in
+            guard person.id != me.id, me.seek.matches(person.gender), decisions[person.id] == nil else {
+                return false
+            }
+            if me.searchOnlyMyCity {
+                return person.city.localizedCaseInsensitiveCompare(me.city) == .orderedSame
+            }
+            guard let distance = person.distanceKm else { return true }
+            return distance <= me.searchRadiusKm
+        }
+    }
+
+    /// Сколько анкет отсекает текущий радиус — подсказка в фильтрах.
+    var hiddenByRadiusCount: Int {
+        guard let me = profile, !me.searchOnlyMyCity else { return 0 }
         return catalog.filter { person in
             person.id != me.id
                 && me.seek.matches(person.gender)
                 && decisions[person.id] == nil
-        }
+                && (person.distanceKm ?? 0) > me.searchRadiusKm
+        }.count
     }
 
     func decide(_ person: Person, _ decision: LikeDecision) {
@@ -154,6 +183,30 @@ final class LocalStore {
         chats[index].messages.append(message)
         write(chats, to: "chats")
         autoReply(in: index)
+    }
+
+    /// Отправка голосового сообщения или видеокружка.
+    func sendMedia(_ kind: MessageKind, mediaID: String, duration: Double, in chatID: String) {
+        guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
+        let message = ChatMessage(
+            id: UUID().uuidString,
+            chatID: chatID,
+            senderID: "me",
+            text: "",
+            createdAt: Date(),
+            isRead: true,
+            kind: kind,
+            mediaID: mediaID,
+            duration: duration
+        )
+        chats[index].messages.append(message)
+        write(chats, to: "chats")
+    }
+
+    func togglePin(chatID: String) {
+        guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
+        chats[index].isPinned.toggle()
+        write(chats, to: "chats")
     }
 
     func markRead(chatID: String) {

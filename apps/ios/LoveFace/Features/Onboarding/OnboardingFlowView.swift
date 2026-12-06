@@ -205,23 +205,24 @@ struct OnboardingFlowView: View {
 
     private var navigation: some View {
         HStack(spacing: Theme.Spacing.sm) {
+            Spacer()
             if step > 0 {
                 Button {
                     withAnimation { step -= 1 }
                 } label: {
                     Text("Назад")
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .frame(width: 110)
+                .buttonStyle(SecondaryButtonStyle(compact: true))
             }
             Button {
                 next()
             } label: {
                 Text(step == totalSteps - 1 ? "Готово" : "Далее")
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(CompactPrimaryButtonStyle())
         }
-        .padding(Theme.Spacing.lg)
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.vertical, Theme.Spacing.sm)
         .background(Theme.Color.background)
     }
 

@@ -99,6 +99,30 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Компактная главная кнопка: те же цвета, но 42 pt и не на всю ширину —
+/// чтобы на экране регистрации не было «гигантских» кнопок.
+struct CompactPrimaryButtonStyle: ButtonStyle {
+    var isLoading = false
+    var enabled = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack {
+            if enabled { Theme.Color.accentGradient } else { Theme.Color.surfaceElevated }
+            if isLoading {
+                ProgressView().tint(.white).scaleEffect(0.8)
+            } else {
+                configuration.label
+                    .font(Theme.Font.bodyStrong)
+                    .foregroundStyle(enabled ? .white : Theme.Color.textSecondary)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.lg)
+        .frame(minHeight: 42)
+        .clipShape(Capsule())
+        .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
 /// Вторичная кнопка: обводка.
 struct SecondaryButtonStyle: ButtonStyle {
     var compact = false
@@ -284,10 +308,78 @@ struct EmptyStateView: View {
 }
 
 extension View {
+    /// Тап по пустому месту скрывает клавиатуру.
+    /// Раньше она «тупо висела» — это раздражало при переписке.
+    func dismissKeyboardOnTap() -> some View {
+        simultaneousGesture(
+            TapGesture().onEnded {
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil, from: nil, for: nil
+                )
+            }
+        )
+    }
+
     func cardStyle() -> some View {
         self
             .padding(Theme.Spacing.md)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.lg).fill(Theme.Color.surface))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).stroke(Theme.Color.border, lineWidth: 1))
+    }
+}
+
+/// Всплывающее уведомление сверху — вместо полноэкранных модалок.
+struct ToastBanner: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: "sparkles").foregroundStyle(Theme.Color.accentSoft)
+            Text(text)
+                .font(Theme.Font.captionBold)
+                .foregroundStyle(Theme.Color.textPrimary)
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, 10)
+        .background(Capsule().fill(Theme.Color.surfaceElevated))
+        .overlay(Capsule().stroke(Theme.Color.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+/// Фейерверк для экрана совпадения: частицы разлетаются и гаснут.
+struct FireworksView: View {
+    var isActive: Bool
+    @State private var burst = false
+
+    private let colors: [Color] = [Theme.Color.accent, Theme.Color.accentSoft,
+                                   Theme.Color.star, Theme.Color.like, .white]
+
+    var body: some View {
+        Canvas { context, size in
+            guard burst else { return }
+            let center = CGPoint(x: size.width / 2, y: size.height * 0.42)
+            let radius = min(size.width, size.height) * 0.42
+            for index in 0..<28 {
+                let angle = Double(index) / 28 * .pi * 2
+                let distance = radius * (0.55 + Double(index % 5) * 0.09)
+                let point = CGPoint(
+                    x: center.x + CGFloat(cos(angle)) * distance,
+                    y: center.y + CGFloat(sin(angle)) * distance
+                )
+                let dot = Path(ellipseIn: CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5))
+                context.fill(dot, with: .color(colors[index % colors.count]))
+            }
+        }
+        .allowsHitTesting(false)
+        .opacity(burst ? 1 : 0)
+        .animation(.easeOut(duration: 0.9), value: burst)
+        .onChange(of: isActive) { _, active in
+            guard active else { return }
+            burst = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { burst = true }
+        }
     }
 }
