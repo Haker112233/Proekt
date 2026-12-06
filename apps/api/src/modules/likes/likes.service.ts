@@ -5,6 +5,7 @@ import { AppError, ErrorCodes, badRequest, notFound } from '../../common/errors/
 import { ageFromBirthDate, roundDistance, distanceKm } from '../../common/utils/profile.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeService } from '../../realtime/realtime.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export interface LikeResult {
   likeId: string;
@@ -45,6 +46,7 @@ export class LikesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async myProfileId(userId: string): Promise<string> {
@@ -111,6 +113,16 @@ export class LikesService {
         fromProfileId,
         createdAt: new Date().toISOString(),
       });
+      const targetUser = await this.prisma.profile.findUnique({ where: { id: targetProfileId }, select: { userId: true } });
+      if (targetUser) {
+        // Группировка: один пакет «новые лайки» на получателя за сутки.
+        await this.notifications.notify({
+          userId: targetUser.userId,
+          type: 'NEW_LIKE',
+          payload: { likeId: like.id, fromProfileId },
+          dedupeKey: `like:${targetProfileId}`,
+        });
+      }
     }
 
     // Взаимный лайк → мэтч + чат в одной транзакции.
@@ -152,6 +164,10 @@ export class LikesService {
       targetId: match.match.id,
       metadata: { chat: match.chatId },
     });
+    const matchUsers = await this.prisma.profile.findMany({ where: { id: { in: [fromProfileId, targetProfileId] } }, select: { userId: true } });
+    for (const mu of matchUsers) {
+      await this.notifications.notify({ userId: mu.userId, type: 'MATCH', payload: { matchId: match.match.id, chatId: match.chatId } });
+    }
     this.realtime.emitToProfiles([fromProfileId, targetProfileId], 'match.created', {
       matchId: match.match.id,
       chatId: match.chatId,

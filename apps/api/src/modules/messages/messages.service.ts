@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { extForMime, MediaStorageService } from '../media/media-storage.service';
 import { ChatsService } from '../chats/chats.service';
 import { RealtimeService } from '../../realtime/realtime.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export const MAX_MESSAGE_SECONDS = 300;
 export const VIEW_ONCE_TTL_MIN = 24 * 60;
@@ -63,6 +64,7 @@ export class MessagesService {
     private readonly chats: ChatsService,
     private readonly audit: AuditService,
     private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Идемпотентная отправка сообщения. */
@@ -150,7 +152,23 @@ export class MessagesService {
         where: { chatId: input.chatId, profileId: { not: profileId } },
         select: { profileId: true },
       });
-      if (peer) this.realtime.emitToUser(peer.profileId, 'message.created', view);
+      if (peer) {
+        this.realtime.emitToUser(peer.profileId, 'message.created', view);
+        const peerMember = await this.prisma.chatMember.findUnique({
+          where: { chatId_profileId: { chatId: input.chatId, profileId: peer.profileId } },
+          select: { notificationsMuted: true },
+        });
+        const peerUser = await this.prisma.profile.findUnique({ where: { id: peer.profileId }, select: { userId: true } });
+        if (peerUser) {
+          // В payload только id: ни текста, ни вложения. Текст в push запрещён ТЗ.
+          await this.notifications.notify({
+            userId: peerUser.userId,
+            type: 'NEW_MESSAGE',
+            payload: { chatId: input.chatId, messageId: created.id },
+            chatMuted: peerMember?.notificationsMuted === true,
+          });
+        }
+      }
       return { message: view, duplicate: false };
     } catch (error) {
       // Гонка идемпотентности: параллельный запрос с тем же clientMessageId уже создал сообщение.
