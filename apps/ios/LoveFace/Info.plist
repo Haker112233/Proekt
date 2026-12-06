@@ -48,9 +48,11 @@
     <key>NSAllowsArbitraryLoads</key>
     <true/>
   </dict>
-  <!-- Базовый URL API. Для локальной разработки: http://localhost:3000 -->
+  <!-- Адрес сервера «из коробки»: стенд разработки (временный туннель).
+       xcodegen НЕ перезаписывает существующий Info.plist, поэтому значение
+       правится здесь. В приложении адрес можно сменить на экране входа (блок «Сервер»). -->
   <key>API_BASE_URL</key>
-  <string>http://localhost:3000</string>
+  <string>https://flux-compressed-fascinating-midwest.trycloudflare.com</string>
   <key>NSHumanReadableCopyright</key>
   <string>LoveFace</string>
 </dict>
