@@ -1,0 +1,28 @@
+# Secrets & env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies & builds
+node_modules/
+dist/
+build/
+.next/
+.turbo/
+coverage/
+
+# Prisma generated (local)
+apps/api/generated/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Logs & misc
+*.log
+uploads/
+tmp/

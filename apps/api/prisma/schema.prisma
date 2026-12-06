@@ -1,0 +1,1200 @@
+// LoveFace — Prisma schema (Этап 0, проектная)
+// Миграции и проверка на чистой БД — Этап 2.
+// Таблицы: snake_case через @@map. Секреты — только env (DATABASE_URL).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum GenderPreference {
+  MALE
+  FEMALE
+  ANY
+}
+
+// Кандидатный список целей (Q11 — подтвердить). Расширяется через справочник goals.
+enum GoalCode {
+  SERIOUS_RELATIONSHIP
+  FAMILY
+  DATING
+  COMMUNICATION
+  FRIENDSHIP
+  HOBBY_COMPANION
+}
+
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+  COMPLICATED
+}
+
+enum AccountStatus {
+  PENDING_PHONE
+  PENDING_PROFILE
+  ACTIVE
+  PAUSED
+  PENDING_DELETION
+  BLOCKED
+  DELETED
+}
+
+enum AuthProvider {
+  APPLE
+  GOOGLE
+  VK
+  EMAIL
+  PHONE
+}
+
+enum AuthIdentityStatus {
+  PENDING_PHONE_LINK
+  LINKED
+  UNLINKED
+}
+
+enum PhoneVerificationPurpose {
+  REGISTRATION
+  PHONE_LINKING
+  LOGIN
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  HIDDEN
+}
+
+enum MediaModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  MANUAL_REVIEW
+}
+
+enum LikeStatus {
+  ACTIVE
+  CANCELLED
+  DECLINED
+}
+
+enum IntroMessageStatus {
+  PENDING
+  ACCEPTED_WAITING_RECIPIENT
+  DECLINED
+  IGNORED
+  REPLIED
+  BLOCKED
+  REPORTED
+}
+
+enum MatchStatus {
+  ACTIVE
+  BLOCKED
+  INACTIVE
+}
+
+enum ChatKind {
+  DIRECT
+}
+
+enum MessageType {
+  TEXT
+  VOICE
+  VIDEO_CIRCLE
+  PHOTO
+  VIDEO
+  SYSTEM
+}
+
+enum AttachmentKind {
+  PHOTO
+  VIDEO
+  VOICE
+  VIDEO_CIRCLE
+}
+
+enum MediaAccessEventType {
+  VIEW_ONCE_OPENED
+  VIEW_ONCE_EXPIRED
+  MEDIA_VIEWED
+}
+
+enum CallType {
+  AUDIO
+  VIDEO
+}
+
+enum CallStatus {
+  REQUESTED
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  MISSED
+  ENDED
+  FAILED
+}
+
+enum CallConsentStatus {
+  UNKNOWN
+  GRANTED
+  REVOKED
+}
+
+enum NotificationType {
+  NEW_LIKE
+  MATCH
+  NEW_MESSAGE
+  SECURITY
+  VERIFICATION
+  REPORT_DECISION
+  SYSTEM
+  NEW_PEOPLE_NEARBY
+}
+
+enum PushPlatform {
+  IOS_APNS
+  ANDROID_FCM
+}
+
+enum ReportCategory {
+  FRAUD
+  INSULTS_THREATS
+  SPAM
+  FAKE_ACCOUNT
+  INAPPROPRIATE_MEDIA
+  IMPERSONATION
+  MINOR
+  HARASSMENT
+  OTHER
+}
+
+enum ReportTargetType {
+  PROFILE
+  MESSAGE
+  PHOTO
+  VIDEO
+  CHAT
+}
+
+enum ReportStatus {
+  NEW
+  AI_TRIAGED
+  IN_REVIEW
+  ACTION_TAKEN
+  DISMISSED
+  ESCALATED
+}
+
+enum ModerationCaseStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  ESCALATED
+}
+
+enum ModerationActionType {
+  WARNING
+  TEMPORARY_RESTRICTION
+  BLOCK
+  CONTENT_REMOVAL
+  NO_ACTION
+}
+
+enum AppealStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum VerificationType {
+  SELFIE_SIMILARITY
+}
+
+enum VerificationStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum DeletionRequestStatus {
+  WAITING_RECOVERY
+  PURGING
+  PURGED
+  RESTORED
+  CANCELLED
+}
+
+enum StaffRole {
+  SUPER_ADMIN
+  ADMIN
+  MODERATOR
+  SUPPORT
+  ANALYST
+}
+
+enum DocumentType {
+  TERMS
+  PRIVACY_POLICY
+  PD_CONSENT
+  COMMUNITY_RULES
+}
+
+enum ProfileViewSource {
+  DISCOVERY
+  SEARCH
+  PROFILE_OPEN
+  FAVORITES
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+// ───────────────────────── Identity & users ─────────────────────────
+
+model User {
+  id        String        @id @default(uuid()) @db.Uuid
+  createdAt DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(6)
+  status    AccountStatus @default(PENDING_PHONE)
+
+  // Телефон обязателен при любом способе регистрации.
+  // phoneNormalized — E.164 для уникальности; phoneHash — для быстрого поиска без расшифровки в логах.
+  phoneNormalized String? @unique
+  phoneHash       String? @unique
+  phoneVerifiedAt DateTime? @db.Timestamptz(6)
+
+  email          String?   @unique
+  emailVerifiedAt DateTime? @db.Timestamptz(6)
+
+  // Дата рождения: задаётся при регистрации, свободно не редактируется (исправление — через поддержку).
+  birthDate DateTime? @db.Date
+
+  lastSeenAt   DateTime? @db.Timestamptz(6)
+  lastActiveAt DateTime? @db.Timestamptz(6)
+  deletedAt    DateTime? @db.Timestamptz(6)
+
+  authIdentities      AuthIdentity[]
+  sessions            UserSession[]
+  devices             UserDevice[]
+  pushTokens          PushToken[]
+  settings            UserSettings?
+  privacySettings     UserPrivacySettings?
+  notificationPrefs   NotificationPreference?
+  registration        RegistrationProgress?
+  profile             Profile?
+  documentAcceptances DocumentAcceptance[]
+  notifications       Notification[]
+  reportsMade         Report[]              @relation("ReportReporter")
+  verificationRequests VerificationRequest[]
+  deletionRequests    DeletionRequest[]
+  supportTickets      SupportTicket[]
+  appeals             Appeal[]              @relation("AppealAppellant")
+
+  @@index([status])
+  @@index([lastActiveAt])
+  @@map("users")
+}
+
+model AuthIdentity {
+  id                String             @id @default(uuid()) @db.Uuid
+  createdAt         DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(6)
+  // null до подтверждения телефона (PENDING_PHONE_LINK)
+  userId            String?            @db.Uuid
+  user              User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider          AuthProvider
+  providerUserId    String
+  emailSnapshot     String?
+  status            AuthIdentityStatus @default(PENDING_PHONE_LINK)
+  linkedAt          DateTime?          @db.Timestamptz(6)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+  @@map("auth_identities")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+  userId           String    @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId         String?   @db.Uuid
+  device           UserDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  // Только хеш refresh token; ротация при каждом использовании.
+  refreshTokenHash String    @unique
+  rotatedFromId    String?   @db.Uuid
+  rotatedFrom      UserSession? @relation("SessionRotation", fields: [rotatedFromId], references: [id], onDelete: SetNull)
+  rotatedTo        UserSession[] @relation("SessionRotation")
+  expiresAt        DateTime  @db.Timestamptz(6)
+  revokedAt        DateTime? @db.Timestamptz(6)
+  ipHash           String?
+  userAgent        String?
+
+  @@index([userId, expiresAt])
+  @@map("user_sessions")
+}
+
+model UserDevice {
+  id                  String   @id @default(uuid()) @db.Uuid
+  createdAt           DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @db.Timestamptz(6)
+  userId              String   @db.Uuid
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform            PushPlatform
+  deviceIdentifierHash String
+  deviceName          String?
+  isPrimary           Boolean  @default(false)
+  lastSeenAt          DateTime @default(now()) @db.Timestamptz(6)
+  sessions            UserSession[]
+  pushTokens          PushToken[]
+
+  @@unique([userId, deviceIdentifierHash])
+  @@map("user_devices")
+}
+
+model PhoneVerification {
+  id          String                   @id @default(uuid()) @db.Uuid
+  createdAt   DateTime                 @default(now()) @db.Timestamptz(6)
+  phoneHash   String
+  codeHash    String
+  purpose     PhoneVerificationPurpose @default(REGISTRATION)
+  attempts    Int                      @default(0)
+  expiresAt   DateTime                 @db.Timestamptz(6)
+  consumedAt  DateTime?                @db.Timestamptz(6)
+  providerRequestId String?
+
+  @@index([phoneHash, createdAt])
+  @@map("phone_verifications")
+}
+
+model RegistrationProgress {
+  id           String   @id @default(uuid()) @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+  userId       String   @unique @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentStep  String   @default("ACCOUNT")
+  // Черновые поля анкеты (без паролей и кодов подтверждения).
+  draft        Json     @default("{}") @db.JsonB
+  completedAt  DateTime? @db.Timestamptz(6)
+
+  @@map("registration_progress")
+}
+
+model DocumentAcceptance {
+  id              String       @id @default(uuid()) @db.Uuid
+  createdAt       DateTime     @default(now()) @db.Timestamptz(6)
+  userId          String       @db.Uuid
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentType    DocumentType
+  documentVersion String
+
+  @@unique([userId, documentType, documentVersion])
+  @@map("document_acceptances")
+}
+
+model UserSettings {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  userId    String   @unique @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locale    String   @default("ru")
+
+  @@map("user_settings")
+}
+
+model UserPrivacySettings {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  userId    String   @unique @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  showOnline        Boolean @default(true)
+  showDistance      Boolean @default(true)
+  acceptIntroMessages Boolean @default(true)
+  introFromVerifiedOnly Boolean @default(false)
+  visibility        ProfileVisibility @default(PUBLIC)
+
+  @@map("user_privacy_settings")
+}
+
+model NotificationPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  userId    String   @unique @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  newLikeEnabled    Boolean @default(true)
+  matchEnabled      Boolean @default(true)
+  newMessageEnabled Boolean @default(true)
+  verificationEnabled Boolean @default(true)
+  systemEnabled     Boolean @default(true)
+  // События безопасности всегда отправляются — настройкой не отключаются (проверка на сервере).
+
+  doNotDisturbEnabled Boolean @default(false)
+  doNotDisturbStart   String? // "22:00"
+  doNotDisturbEnd     String? // "08:00"
+  timezone            String  @default("Europe/Moscow")
+
+  @@map("notification_preferences")
+}
+
+model PushToken {
+  id          String       @id @default(uuid()) @db.Uuid
+  createdAt   DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(6)
+  userId      String       @db.Uuid
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId    String?      @db.Uuid
+  device      UserDevice?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  platform    PushPlatform
+  // Токен push-провайдера хранится как секретная строка; в логи не попадает.
+  token       String       @unique
+  isPrimary   Boolean      @default(false)
+  lastSeenAt  DateTime     @default(now()) @db.Timestamptz(6)
+  revokedAt   DateTime?    @db.Timestamptz(6)
+
+  @@index([userId, isPrimary])
+  @@map("push_tokens")
+}
+
+// ───────────────────────── Profiles ─────────────────────────
+
+model Profile {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  userId    String   @unique @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  displayName String
+  gender      Gender
+  cityName    String?
+  cityNormalized String?
+  bio         String? @db.Text
+
+  heightCm      Int?
+  education     String?
+  work          String?
+  maritalStatus MaritalStatus?
+  zodiacCode    String? // вычисляется из даты рождения пользователя
+
+  isVerified   Boolean   @default(false)
+  verifiedAt   DateTime? @db.Timestamptz(6)
+  completeness Int       @default(0) // 0..100, пересчитывает сервер
+  isPaused     Boolean   @default(false)
+  lastActiveAt DateTime  @default(now()) @db.Timestamptz(6)
+
+  mainPhotoId String? @unique @db.Uuid
+
+  location          ProfileLocation?
+  photos            ProfilePhoto[]
+  videos            ProfileVideo[]
+  interests         ProfileInterest[]
+  goals             ProfileGoal[]
+  preferences       ProfilePreference?
+  mainPhoto         ProfilePhoto? @relation("MainPhoto", fields: [mainPhotoId], references: [id], onDelete: SetNull)
+
+  viewsMade         ProfileView[] @relation("Viewer")
+  viewsReceived     ProfileView[] @relation("Viewed")
+  likesSent         Like[] @relation("LikeFrom")
+  likesReceived     Like[] @relation("LikeTo")
+  introSent         IntroMessage[] @relation("IntroFrom")
+  introReceived     IntroMessage[] @relation("IntroTo")
+  favoritesMade     Favorite[] @relation("FavoriteOwner")
+  favoritedBy       Favorite[] @relation("FavoriteTarget")
+  blocksMade        Block[] @relation("Blocker")
+  blocksReceived    Block[] @relation("Blocked")
+  matchesAsA        Match[] @relation("MatchA")
+  matchesAsB        Match[] @relation("MatchB")
+  chatMemberships   ChatMember[]
+  messagesSent      Message[]
+  callConsents      CallConsent[]
+  callsInitiated    CallSession[] @relation("CallInitiator")
+  callsReceived     CallSession[] @relation("CallRecipient")
+  reportsMade       Report[] @relation("Reporter")
+  reportsTargeted   Report[] @relation("ReportTarget")
+  verificationRequests VerificationRequest[]
+  mediaAccessEvents MediaAccessEvent[]
+  messageVisibilities MessageVisibility[]
+  supportTickets    SupportTicket[]
+
+  @@index([gender, cityNormalized, lastActiveAt])
+  @@index([isPaused, completeness])
+  @@map("profiles")
+}
+
+// Точные координаты — отдельно и с ограниченным доступом. В публичный API не отдаются.
+model ProfileLocation {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  profileId String   @unique @db.Uuid
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  latitude  Decimal @db.Decimal(9, 6)
+  longitude Decimal @db.Decimal(9, 6)
+  // PostGIS-точка (Q6). Требует расширения PostGIS в БД; альтернатива — геоячейки (Этап 2).
+  location  Unsupported("geography(Point,4326)")?
+  updatedAtLocation DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("profile_locations")
+}
+
+model ProfilePhoto {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  profileId String   @db.Uuid
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  storageKey      String
+  thumbnailKey    String?
+  mimeType        String
+  sizeBytes       BigInt
+  width           Int?
+  height          Int?
+  sortOrder       Int      @default(0)
+  moderationStatus MediaModerationStatus @default(PENDING)
+
+  mainForProfile Profile? @relation("MainPhoto")
+
+  @@index([profileId, sortOrder])
+  @@map("profile_photos")
+}
+
+model ProfileVideo {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  profileId String   @db.Uuid
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  storageKey       String
+  thumbnailKey     String?
+  mimeType         String
+  sizeBytes        BigInt
+  durationSec      Int // ≤ 300, проверка на сервере
+  sortOrder        Int @default(0)
+  moderationStatus MediaModerationStatus @default(PENDING)
+
+  @@index([profileId, sortOrder])
+  @@map("profile_videos")
+}
+
+model Interest {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  nameRu    String
+  isActive  Boolean  @default(true)
+  profiles  ProfileInterest[]
+  preferences ProfilePreferenceInterest[]
+
+  @@map("interests")
+}
+
+model ProfileInterest {
+  profileId  String  @db.Uuid
+  profile    Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  interestId String  @db.Uuid
+  interest   Interest @relation(fields: [interestId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, interestId])
+  @@map("profile_interests")
+}
+
+model Goal {
+  id       String   @id @default(uuid()) @db.Uuid
+  code     GoalCode @unique
+  nameRu   String
+  isActive Boolean  @default(true)
+  profiles ProfileGoal[]
+  preferences ProfilePreferenceGoal[]
+
+  @@map("goals")
+}
+
+model ProfileGoal {
+  profileId String  @db.Uuid
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  goalId    String  @db.Uuid
+  goal      Goal    @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, goalId])
+  @@map("profile_goals")
+}
+
+model ProfilePreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  profileId String   @unique @db.Uuid
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  lookingForGender GenderPreference @default(ANY)
+  minAge           Int?
+  maxAge           Int?
+  maxDistanceKm    Int? // null = без ограничения расстояния в фильтрах
+  cityNormalized   String?
+  onlineOnly       Boolean @default(false)
+  verifiedOnly     Boolean @default(false)
+  hasPhotoOnly     Boolean @default(false)
+
+  goals     ProfilePreferenceGoal[]
+  interests ProfilePreferenceInterest[]
+
+  @@map("profile_preferences")
+}
+
+model ProfilePreferenceGoal {
+  preferenceId String            @db.Uuid
+  preference   ProfilePreference @relation(fields: [preferenceId], references: [id], onDelete: Cascade)
+  goalId       String            @db.Uuid
+  goal         Goal              @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@id([preferenceId, goalId])
+  @@map("profile_preference_goals")
+}
+
+model ProfilePreferenceInterest {
+  preferenceId String            @db.Uuid
+  preference   ProfilePreference @relation(fields: [preferenceId], references: [id], onDelete: Cascade)
+  interestId   String            @db.Uuid
+  interest     Interest          @relation(fields: [interestId], references: [id], onDelete: Cascade)
+
+  @@id([preferenceId, interestId])
+  @@map("profile_preference_interests")
+}
+
+// ───────────────────────── Activity: views, likes, intro, matches ─────────────────────────
+
+model ProfileView {
+  id              String            @id @default(uuid()) @db.Uuid
+  createdAt       DateTime          @default(now()) @db.Timestamptz(6)
+  viewerProfileId String            @db.Uuid
+  viewer          Profile           @relation("Viewer", fields: [viewerProfileId], references: [id], onDelete: Cascade)
+  viewedProfileId String            @db.Uuid
+  viewed          Profile           @relation("Viewed", fields: [viewedProfileId], references: [id], onDelete: Cascade)
+  source          ProfileViewSource @default(DISCOVERY)
+
+  @@index([viewerProfileId, createdAt(sort: Desc)])
+  @@index([viewedProfileId, createdAt(sort: Desc)])
+  @@map("profile_views")
+}
+
+model Like {
+  id        String     @id @default(uuid()) @db.Uuid
+  createdAt DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime   @updatedAt @db.Timestamptz(6)
+  fromProfileId String @db.Uuid
+  from        Profile  @relation("LikeFrom", fields: [fromProfileId], references: [id], onDelete: Cascade)
+  toProfileId   String @db.Uuid
+  to          Profile  @relation("LikeTo", fields: [toProfileId], references: [id], onDelete: Cascade)
+  status      LikeStatus @default(ACTIVE)
+  cancelledAt DateTime?  @db.Timestamptz(6)
+
+  introMessage IntroMessage?
+  matchAsA     Match? @relation("MatchLikeA")
+  matchAsB     Match? @relation("MatchLikeB")
+
+  // ВАЖНО: постоянного @@unique([fromProfileId, toProfileId]) НЕТ (ТЗ запрещает).
+  // На Этапе 2 добавляется частичный уникальный индекс raw SQL:
+  // CREATE UNIQUE INDEX likes_active_unique ON likes ("fromProfileId","toProfileId") WHERE status='ACTIVE';
+  @@index([toProfileId, status, createdAt(sort: Desc)])
+  @@index([fromProfileId, status, createdAt(sort: Desc)])
+  @@map("likes")
+}
+
+model IntroMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  likeId String? @unique @db.Uuid
+  like   Like?   @relation(fields: [likeId], references: [id], onDelete: SetNull)
+
+  fromProfileId String  @db.Uuid
+  from          Profile @relation("IntroFrom", fields: [fromProfileId], references: [id], onDelete: Cascade)
+  toProfileId   String  @db.Uuid
+  to            Profile @relation("IntroTo", fields: [toProfileId], references: [id], onDelete: Cascade)
+
+  type          MessageType
+  textContent   String? @db.Text
+  storageKey    String? // голосовое/видеокружок в S3
+  mimeType      String?
+  durationSec   Int?    // ≤ 300 для голосовых/видео
+  idempotencyKey String
+
+  status            IntroMessageStatus @default(PENDING)
+  recipientDecidedAt DateTime? @db.Timestamptz(6)
+  repliedAt         DateTime? @db.Timestamptz(6)
+
+  // Одно вступительное сообщение на пару — навсегда, даже при отмене лайка.
+  @@unique([fromProfileId, toProfileId])
+  @@unique([fromProfileId, idempotencyKey])
+  @@index([toProfileId, status, createdAt(sort: Desc)])
+  @@map("intro_messages")
+}
+
+model Match {
+  id        String      @id @default(uuid()) @db.Uuid
+  createdAt DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime    @updatedAt @db.Timestamptz(6)
+  // Каноническая пара: profileAId < profileBId (проверка на сервере/чек-ограничение).
+  profileAId String   @db.Uuid
+  profileA   Profile  @relation("MatchA", fields: [profileAId], references: [id], onDelete: Cascade)
+  profileBId String   @db.Uuid
+  profileB   Profile  @relation("MatchB", fields: [profileBId], references: [id], onDelete: Cascade)
+  likeAId    String?  @unique @db.Uuid
+  likeA      Like?    @relation("MatchLikeA", fields: [likeAId], references: [id], onDelete: SetNull)
+  likeBId    String?  @unique @db.Uuid
+  likeB      Like?    @relation("MatchLikeB", fields: [likeBId], references: [id], onDelete: SetNull)
+  status     MatchStatus @default(ACTIVE)
+
+  @@unique([profileAId, profileBId])
+  @@map("matches")
+}
+
+model Favorite {
+  id                String   @id @default(uuid()) @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  profileId         String   @db.Uuid
+  profile           Profile  @relation("FavoriteOwner", fields: [profileId], references: [id], onDelete: Cascade)
+  favoriteProfileId String   @db.Uuid
+  favorite          Profile  @relation("FavoriteTarget", fields: [favoriteProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, favoriteProfileId])
+  @@index([profileId, createdAt(sort: Desc)])
+  @@map("favorites")
+}
+
+model Block {
+  id              String   @id @default(uuid()) @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  blockerProfileId String  @db.Uuid
+  blocker          Profile @relation("Blocker", fields: [blockerProfileId], references: [id], onDelete: Cascade)
+  blockedProfileId String  @db.Uuid
+  blocked          Profile @relation("Blocked", fields: [blockedProfileId], references: [id], onDelete: Cascade)
+  reason           String?
+
+  @@unique([blockerProfileId, blockedProfileId])
+  @@map("blocks")
+}
+
+// ───────────────────────── Chats & messages ─────────────────────────
+
+model Chat {
+  id           String   @id @default(uuid()) @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+  kind         ChatKind @default(DIRECT)
+  // Для DIRECT: отсортированная пара profileId — защита от дублей чатов.
+  directKey    String?  @unique
+  lastMessageAt DateTime? @db.Timestamptz(6)
+
+  members  ChatMember[]
+  messages Message[]
+  callConsents CallConsent[]
+  calls    CallSession[]
+
+  @@map("chats")
+}
+
+model ChatMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  chatId    String   @db.Uuid
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  profileId String   @db.Uuid
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  isPinned          Boolean   @default(false)
+  notificationsMuted Boolean  @default(false)
+  mutedUntil        DateTime? @db.Timestamptz(6)
+  deletedAt         DateTime? @db.Timestamptz(6) // «удалить чат у себя»
+  clearedAt         DateTime? @db.Timestamptz(6)
+  lastReadMessageId String?   @db.Uuid
+  lastReadAt        DateTime? @db.Timestamptz(6)
+
+  visibilities MessageVisibility[]
+
+  @@unique([chatId, profileId])
+  @@index([profileId, isPinned])
+  @@map("chat_members")
+}
+
+model Message {
+  id        String      @id @default(uuid()) @db.Uuid
+  createdAt DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime    @updatedAt @db.Timestamptz(6)
+  chatId    String      @db.Uuid
+  chat      Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderProfileId String @db.Uuid
+  sender    Profile     @relation(fields: [senderProfileId], references: [id], onDelete: Cascade)
+
+  // Идемпотентность offline queue: один clientMessageId — одно сообщение.
+  clientMessageId String
+  type            MessageType @default(TEXT)
+  textContent     String? @db.Text
+  durationSec     Int? // голосовые/видео ≤ 300
+  replyToId       String? @db.Uuid
+  replyTo         Message? @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies         Message[] @relation("MessageReply")
+
+  editedAt            DateTime? @db.Timestamptz(6)
+  deletedForEveryoneAt DateTime? @db.Timestamptz(6)
+
+  attachments MessageAttachment[]
+  visibilities MessageVisibility[]
+
+  @@unique([chatId, clientMessageId])
+  @@index([chatId, createdAt])
+  @@map("messages")
+}
+
+model MessageAttachment {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  messageId String   @db.Uuid
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  kind        AttachmentKind
+  storageKey  String
+  thumbnailKey String?
+  mimeType    String
+  sizeBytes   BigInt
+  durationSec Int?
+  width       Int?
+  height      Int?
+  moderationStatus MediaModerationStatus @default(PENDING)
+
+  // Одноразовые медиа: доступ выдаёт сервер один раз, затем вложения «сгорает».
+  viewOnce             Boolean   @default(false)
+  viewOnceOpenedAt     DateTime? @db.Timestamptz(6)
+  viewOnceOpenedById   String?   @db.Uuid
+  viewOnceExpiresAt    DateTime? @db.Timestamptz(6)
+
+  accessEvents MediaAccessEvent[]
+
+  @@index([messageId])
+  @@map("message_attachments")
+}
+
+model MessageVisibility {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  messageId String   @db.Uuid
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  profileId String   @db.Uuid
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  chatMemberId String? @db.Uuid
+  chatMember ChatMember? @relation(fields: [chatMemberId], references: [id], onDelete: Cascade)
+  isVisible Boolean  @default(true)
+  hiddenAt  DateTime? @db.Timestamptz(6)
+
+  @@unique([messageId, profileId])
+  @@map("message_visibility")
+}
+
+model MediaAccessEvent {
+  id           String               @id @default(uuid()) @db.Uuid
+  createdAt    DateTime             @default(now()) @db.Timestamptz(6)
+  attachmentId String               @db.Uuid
+  attachment   MessageAttachment    @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  viewerProfileId String            @db.Uuid
+  viewer       Profile              @relation(fields: [viewerProfileId], references: [id], onDelete: Cascade)
+  eventType    MediaAccessEventType
+  ipHash       String?
+
+  @@index([attachmentId, createdAt])
+  @@map("media_access_events")
+}
+
+model CallConsent {
+  id        String            @id @default(uuid()) @db.Uuid
+  createdAt DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime          @updatedAt @db.Timestamptz(6)
+  chatId    String            @db.Uuid
+  chat      Chat              @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  profileId String            @db.Uuid
+  profile   Profile           @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  status    CallConsentStatus @default(UNKNOWN)
+  grantedAt DateTime?         @db.Timestamptz(6)
+  revokedAt DateTime?         @db.Timestamptz(6)
+
+  @@unique([chatId, profileId])
+  @@map("call_consents")
+}
+
+model CallSession {
+  id        String     @id @default(uuid()) @db.Uuid
+  createdAt DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime   @updatedAt @db.Timestamptz(6)
+  chatId    String     @db.Uuid
+  chat      Chat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  initiatorProfileId String @db.Uuid
+  initiator Profile   @relation("CallInitiator", fields: [initiatorProfileId], references: [id], onDelete: Cascade)
+  recipientProfileId String @db.Uuid
+  recipient Profile   @relation("CallRecipient", fields: [recipientProfileId], references: [id], onDelete: Cascade)
+
+  type           CallType
+  status         CallStatus @default(REQUESTED)
+  liveKitRoomName String?   @unique // секрет LiveKit на сервере, клиенту — только JWT
+  answeredAt     DateTime? @db.Timestamptz(6)
+  endedAt        DateTime? @db.Timestamptz(6)
+  endReason      String?
+
+  @@index([chatId, createdAt(sort: Desc)])
+  @@map("call_sessions")
+}
+
+// ───────────────────────── Notifications ─────────────────────────
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  createdAt DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(6)
+  userId    String           @db.Uuid
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  // Push не содержит текста сообщений: payload — только id и безопасные поля.
+  title     String?
+  body      String?
+  payload   Json             @default("{}") @db.JsonB
+  dedupeKey String?          @unique
+  isRead    Boolean          @default(false)
+  readAt    DateTime?        @db.Timestamptz(6)
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+// ───────────────────────── Moderation & verification ─────────────────────────
+
+model Report {
+  id        String           @id @default(uuid()) @db.Uuid
+  createdAt DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(6)
+  reporterProfileId String? @db.Uuid
+  reporter  Profile?         @relation("Reporter", fields: [reporterProfileId], references: [id], onDelete: SetNull)
+  reporterUserId String?     @db.Uuid
+  reporterUser   User?       @relation("ReportReporter", fields: [reporterUserId], references: [id], onDelete: SetNull)
+
+  targetType      ReportTargetType
+  targetId        String
+  targetProfileId String? @db.Uuid
+  targetProfile   Profile? @relation("ReportTarget", fields: [targetProfileId], references: [id], onDelete: SetNull)
+
+  category        ReportCategory
+  description     String? @db.Text
+  status          ReportStatus @default(NEW)
+  aiRiskScore     Float?
+  aiSummary       String? @db.Text
+  assignedStaffId String? @db.Uuid
+  resolvedAt      DateTime? @db.Timestamptz(6)
+
+  case ModerationCase?
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@map("reports")
+}
+
+model ModerationCase {
+  id        String               @id @default(uuid()) @db.Uuid
+  createdAt DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime             @updatedAt @db.Timestamptz(6)
+  reportId  String?              @unique @db.Uuid
+  report    Report?              @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  targetType ReportTargetType
+  targetId   String
+  status     ModerationCaseStatus @default(OPEN)
+  priority   Int                  @default(0)
+  assigneeStaffId String?         @db.Uuid
+
+  actions ModerationAction[]
+  appeals Appeal[]
+
+  @@index([status, priority, createdAt])
+  @@map("moderation_cases")
+}
+
+model ModerationAction {
+  id        String               @id @default(uuid()) @db.Uuid
+  createdAt DateTime             @default(now()) @db.Timestamptz(6)
+  caseId    String               @db.Uuid
+  case      ModerationCase       @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  staffUserId String             @db.Uuid
+  staff     StaffUser            @relation(fields: [staffUserId], references: [id], onDelete: Restrict)
+  actionType ModerationActionType
+  reason     String? @db.Text
+  expiresAt  DateTime? @db.Timestamptz(6)
+
+  appeals Appeal[]
+
+  @@index([caseId, createdAt])
+  @@map("moderation_actions")
+}
+
+model Appeal {
+  id        String       @id @default(uuid()) @db.Uuid
+  createdAt DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(6)
+  caseId    String       @db.Uuid
+  case      ModerationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  actionId  String?      @db.Uuid
+  action    ModerationAction? @relation(fields: [actionId], references: [id], onDelete: SetNull)
+  appellantUserId String @db.Uuid
+  appellant User         @relation("AppealAppellant", fields: [appellantUserId], references: [id], onDelete: Cascade)
+  text      String       @db.Text
+  status    AppealStatus @default(PENDING)
+  decidedByStaffId String? @db.Uuid
+  decidedAt DateTime?    @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@map("appeals")
+}
+
+model VerificationRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId String   @db.Uuid
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  type      VerificationType @default(SELFIE_SIMILARITY)
+  status    VerificationStatus @default(PENDING)
+  // Биометрия: хранение и сроки — только после правового решения (Q7).
+  selfieStorageKey String?
+  reviewedByStaffId String? @db.Uuid
+  reviewerNote   String? @db.Text
+  expiresAt      DateTime? @db.Timestamptz(6)
+  decidedAt      DateTime? @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@map("verification_requests")
+}
+
+// ───────────────────────── Staff, audit, system ─────────────────────────
+
+model StaffUser {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  email     String   @unique
+  passwordHash String // argon2id; в репозитории секретов нет
+  role      StaffRole
+  isActive  Boolean  @default(true)
+  mfaEnabled Boolean @default(false)
+  lastLoginAt DateTime? @db.Timestamptz(6)
+
+  sessions StaffSession[]
+  moderationActions ModerationAction[]
+  auditLogs AuditLog[]
+
+  @@map("staff_users")
+}
+
+model StaffSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  staffUserId String @db.Uuid
+  staff     StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  refreshTokenHash String @unique
+  expiresAt DateTime @db.Timestamptz(6)
+  revokedAt DateTime? @db.Timestamptz(6)
+  ipHash    String?
+
+  @@index([staffUserId, expiresAt])
+  @@map("staff_sessions")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  // actorType: STAFF | USER | SYSTEM. Метаданные — без ПДн и секретов.
+  actorType String
+  actorId   String?
+  staffUserId String? @db.Uuid
+  staff     StaffUser? @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
+  action    String
+  targetType String?
+  targetId   String?
+  metadata   Json @default("{}") @db.JsonB
+  ipHash     String?
+
+  @@index([targetType, targetId, createdAt])
+  @@index([actorType, actorId, createdAt])
+  @@map("audit_logs")
+}
+
+model RemoteConfig {
+  id          String   @id @default(uuid()) @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+  key         String   @unique
+  value       Json     @db.JsonB
+  description String?
+  version     Int      @default(1)
+  updatedByStaffId String? @db.Uuid
+
+  @@map("remote_config")
+}
+
+model DeletionRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    DeletionRequestStatus @default(WAITING_RECOVERY)
+  requestedAt DateTime @default(now()) @db.Timestamptz(6)
+  restoreDeadlineAt DateTime @db.Timestamptz(6) // +30 дней
+  purgedAt  DateTime? @db.Timestamptz(6)
+  reason    String?
+
+  @@index([userId, status])
+  @@map("deletion_requests")
+}
+
+model SupportTicket {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  userId    String?  @db.Uuid
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  profileId String?  @db.Uuid
+  profile   Profile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  subject   String
+  message   String   @db.Text
+  status    SupportTicketStatus @default(OPEN)
+  assignedStaffId String? @db.Uuid
+
+  @@index([status, createdAt])
+  @@map("support_tickets")
+}
