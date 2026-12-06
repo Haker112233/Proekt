@@ -10,6 +10,7 @@ import { DiscoveryModule } from './modules/discovery/discovery.module';
 import { FavoritesModule } from './modules/favorites/favorites.module';
 import { IntroMessagesModule } from './modules/intro-messages/intro-messages.module';
 import { LikesModule } from './modules/likes/likes.module';
+import { MediaModule } from './modules/media/media.module';
 import { MessagesModule } from './modules/messages/messages.module';
 import { ModerationModule } from './modules/moderation/moderation.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -32,6 +33,7 @@ import { RedisModule } from './redis/redis.module';
     AuthModule,
     UsersModule,
     ProfilesModule,
+    MediaModule,
     DiscoveryModule,
     LikesModule,
     IntroMessagesModule,

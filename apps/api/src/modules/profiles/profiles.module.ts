@@ -1,9 +1,19 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { MediaModule } from '../media/media.module';
+import { MediaController } from './media.controller';
+import { MediaService } from './media.service';
+import { ProfilesController } from './profiles.controller';
+import { ProfilesService } from './profiles.service';
 
 /**
- * Граница модуля ProfilesModule (Этап 2 — каркас).
- * Реализация: Этап 4 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * ProfilesModule (Этап 4): анкета, медиа, публикация.
+ * Доступ к данным — только для владельца; чужие анкеты публикуются через Discovery (Этап 5).
  */
-@Module({})
+@Module({
+  imports: [MediaModule, AuthModule],
+  controllers: [ProfilesController, MediaController],
+  providers: [ProfilesService, MediaService],
+  exports: [ProfilesService, MediaService],
+})
 export class ProfilesModule {}

@@ -43,11 +43,11 @@ describeDb('Auth (e2e, PostgreSQL)', () => {
     prisma = app.get(PrismaService);
     http = request(app.getHttpServer());
 
-    await prisma.auditLog.deleteMany({});
+    // Чистим только собственные тестовые данные (не трогаем другие наборы тестов).
+    const testPhones = [phone, phone2, '+79995550011', '+79995550022'];
+    await prisma.user.deleteMany({ where: { phoneNormalized: { in: testPhones } } });
+    await prisma.authIdentity.deleteMany({ where: { providerUserId: { in: ['subject-777', 'subject-x'] } } });
     await prisma.phoneVerification.deleteMany({});
-    await prisma.userSession.deleteMany({});
-    await prisma.authIdentity.deleteMany({});
-    await prisma.user.deleteMany({});
   });
 
   afterAll(async () => {
