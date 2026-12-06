@@ -5,6 +5,7 @@ import { AppError, ErrorCodes, badRequest, forbidden, notFound } from '../../com
 import { PrismaService } from '../../prisma/prisma.service';
 import { extForMime, MediaStorageService } from '../media/media-storage.service';
 import { ChatsService } from '../chats/chats.service';
+import { RealtimeService } from '../../realtime/realtime.service';
 
 export const MAX_MESSAGE_SECONDS = 300;
 export const VIEW_ONCE_TTL_MIN = 24 * 60;
@@ -61,6 +62,7 @@ export class MessagesService {
     private readonly storage: MediaStorageService,
     private readonly chats: ChatsService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /** Идемпотентная отправка сообщения. */
@@ -143,7 +145,13 @@ export class MessagesService {
         await tx.profile.update({ where: { id: profileId }, data: { lastActiveAt: new Date() } });
         return message;
       });
-      return { message: this.toView(created, created.attachments, profileId), duplicate: false };
+      const view = this.toView(created, created.attachments, profileId);
+      const peer = await this.prisma.chatMember.findFirst({
+        where: { chatId: input.chatId, profileId: { not: profileId } },
+        select: { profileId: true },
+      });
+      if (peer) this.realtime.emitToUser(peer.profileId, 'message.created', view);
+      return { message: view, duplicate: false };
     } catch (error) {
       // Гонка идемпотентности: параллельный запрос с тем же clientMessageId уже создал сообщение.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -193,7 +201,9 @@ export class MessagesService {
     if (!clean) throw badRequest('Пустой текст', ErrorCodes.VALIDATION);
     if (clean.length > 4000) throw badRequest('Текст длиннее 4000 символов', ErrorCodes.VALIDATION);
     const updated = await this.prisma.message.update({ where: { id: messageId }, data: { textContent: clean, editedAt: new Date() }, include: { attachments: true } });
-    return this.toView(updated, updated.attachments, profileId);
+    const view = this.toView(updated, updated.attachments, profileId);
+    await this.emitToPeer(msg.chatId, profileId, 'message.updated', view);
+    return view;
   }
 
   /** Удаление: у всех (автор) или у себя (любой участник, через MessageVisibility). */
@@ -205,6 +215,7 @@ export class MessagesService {
     if (scope === 'everyone') {
       if (msg.senderProfileId !== profileId) throw forbidden('Удалить у всех может только автор', ErrorCodes.FORBIDDEN);
       await this.prisma.message.update({ where: { id: messageId }, data: { deletedForEveryoneAt: new Date(), textContent: null } });
+      await this.emitToPeer(msg.chatId, profileId, 'message.deleted', { messageId, chatId: msg.chatId, scope: 'everyone' });
       return { deleted: true };
     }
     await this.prisma.messageVisibility.upsert({
@@ -290,6 +301,14 @@ export class MessagesService {
       update: { isVisible: visible, hiddenAt: visible ? null : new Date() },
     });
     return { isVisible: visible };
+  }
+
+  private async emitToPeer(chatId: string, myProfileId: string, event: string, payload: unknown): Promise<void> {
+    const peer = await this.prisma.chatMember.findFirst({
+      where: { chatId, profileId: { not: myProfileId } },
+      select: { profileId: true },
+    });
+    if (peer) this.realtime.emitToUser(peer.profileId, event, payload);
   }
 
   private toView(

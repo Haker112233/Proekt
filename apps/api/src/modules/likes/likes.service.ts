@@ -4,6 +4,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AppError, ErrorCodes, badRequest, notFound } from '../../common/errors/app-error';
 import { ageFromBirthDate, roundDistance, distanceKm } from '../../common/utils/profile.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RealtimeService } from '../../realtime/realtime.service';
 
 export interface LikeResult {
   likeId: string;
@@ -43,6 +44,7 @@ export class LikesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   private async myProfileId(userId: string): Promise<string> {
@@ -104,6 +106,11 @@ export class LikesService {
         targetType: 'profile',
         targetId: targetProfileId,
       });
+      this.realtime.emitToUser(targetProfileId, 'like.created', {
+        likeId: like.id,
+        fromProfileId,
+        createdAt: new Date().toISOString(),
+      });
     }
 
     // Взаимный лайк → мэтч + чат в одной транзакции.
@@ -144,6 +151,12 @@ export class LikesService {
       targetType: 'match',
       targetId: match.match.id,
       metadata: { chat: match.chatId },
+    });
+    this.realtime.emitToProfiles([fromProfileId, targetProfileId], 'match.created', {
+      matchId: match.match.id,
+      chatId: match.chatId,
+      profileAId: a,
+      profileBId: b,
     });
     return { likeId: like.id, status: like.status, matched: true, matchId: match.match.id, chatId: match.chatId };
   }

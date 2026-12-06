@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { RealtimeModule } from '../../realtime/realtime.module';
 import { LikesController } from './likes.controller';
 import { LikesService } from './likes.service';
 
@@ -8,7 +9,7 @@ import { LikesService } from './likes.service';
  * мэтчи и DIRECT-чаты (создаются в транзакции, directKey уникален).
  */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, RealtimeModule],
   controllers: [LikesController],
   providers: [LikesService],
   exports: [LikesService],

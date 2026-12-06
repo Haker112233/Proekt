@@ -20,6 +20,7 @@ import { ProfilesModule } from './modules/profiles/profiles.module';
 import { UsersModule } from './modules/users/users.module';
 import { VerificationModule } from './modules/verification/verification.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 
 @Module({
@@ -29,6 +30,7 @@ import { RedisModule } from './redis/redis.module';
     PrismaModule,
     RedisModule,
     HealthModule,
+    RealtimeModule,
     // Доменные модули: границы зафиксированы на Этапе 2, реализация — по этапам 3–11.
     AuthModule,
     UsersModule,

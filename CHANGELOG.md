@@ -2,6 +2,30 @@
 
 Формат: `## [Этап N] — дата`, изменения по категориям. Даты — по локальному времени заказчика на момент коммита.
 
+## [Этап 9] — 2026-12-06
+
+Звонки LiveKit и WebSocket-слой.
+
+### Добавлено
+- `CallsModule`: согласие обоих на звонки (`CallConsent`), сессии (`CallSession`), история звонков,
+  обновление токена. Маршруты `POST/GET /chats/:chatId/call-consent(s)`, `POST /chats/:chatId/calls`,
+  `POST /calls/:id/accept|finish`, `GET /calls/:id/token`, `GET /chats/:chatId/calls`.
+- `LiveKitService`: серверная подпись short-lived JWT (HS256, claims `iss/sub/video{room,roomJoin}`, TTL 10 мин).
+  Секрет клиенту не отдаётся. Без `LIVEKIT_*` — `503 PROVIDER_NOT_CONFIGURED` вместо имитации.
+- `RealtimeModule`: Socket.IO-шлюз `/ws` с авторизацией в namespace-миддлваре (до `connect`),
+  комнаты `user:<profileId>`, клиентские события `chat.typing`/`chat.recording`/`ping` с проверкой членства
+  и дедупликацией по `eventId`, серверные события `message.*`, `chat.typing`, `like.created`, `match.created`,
+  `call.incoming`, `call.status`.
+- `RealtimeService`: шина событий; REST-сервисы сообщений/чатов/лайков/звонков публикуют события.
+- Документация `docs/api/CALLS_REALTIME_API.md`.
+
+### Проверено
+- e2e `test/calls-realtime.e2e-spec.ts` — 10/10: отказ неавторизованному сокету, ping, typing-доставка
+  и `FORBIDDEN` для чужого чата с дедупликацией, `message.created` через сокет, запрет звонка без согласия,
+  создание сессии без LiveKit-токена, роли accept/cancel/end, отзыв согласия, выдача валидного LiveKit-JWT
+  (без секрета в ответе), `call.incoming`/`call.status`, аудит без ПДн.
+- Полный прогон: **78/78 e2e**, **29/29 unit**, build чистый; повторные прогоны стабильны.
+
 ## [Этап 8] — 2026-12-06
 ### Добавлено
 - Чаты: список с закреплением/поиском/непрочитанными, mute, прочтение, удаление у себя, очистка истории через MessageVisibility.

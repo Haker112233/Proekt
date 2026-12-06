@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { RealtimeModule } from '../../realtime/realtime.module';
 import { ChatsController } from './chats.controller';
 import { ChatsService } from './chats.service';
 
@@ -8,7 +9,7 @@ import { ChatsService } from './chats.service';
  * удаление у себя, очистка истории (MessageVisibility).
  */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, forwardRef(() => RealtimeModule)],
   controllers: [ChatsController],
   providers: [ChatsService],
   exports: [ChatsService],

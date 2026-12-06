@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { MediaModule } from '../media/media.module';
 import { ChatsModule } from '../chats/chats.module';
+import { RealtimeModule } from '../../realtime/realtime.module';
 import { MessagesController } from './messages.controller';
 import { MessagesService } from './messages.service';
 
@@ -10,7 +11,7 @@ import { MessagesService } from './messages.service';
  * одноразовые медиа с серверным контролем, статусы прочтения, видимость.
  */
 @Module({
-  imports: [AuthModule, MediaModule, ChatsModule],
+  imports: [AuthModule, MediaModule, ChatsModule, RealtimeModule],
   controllers: [MessagesController],
   providers: [MessagesService],
   exports: [MessagesService],

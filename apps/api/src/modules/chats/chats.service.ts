@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ErrorCodes, forbidden, notFound } from '../../common/errors/app-error';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RealtimeService } from '../../realtime/realtime.service';
 
 export interface ChatListItem {
   chatId: string;
@@ -31,7 +32,10 @@ export interface ChatListItem {
 export class ChatsService {
   private readonly logger = new Logger(ChatsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
+  ) {}
 
   async myProfileId(userId: string): Promise<string> {
     const profile = await this.prisma.profile.findUnique({ where: { userId }, select: { id: true } });
@@ -222,6 +226,18 @@ export class ChatsService {
       where: { chatId_profileId: { chatId, profileId } },
       data: { lastReadAt: now, ...(lastId ? { lastReadMessageId: lastId } : {}) },
     });
+    const peer = await this.prisma.chatMember.findFirst({
+      where: { chatId, profileId: { not: profileId } },
+      select: { profileId: true },
+    });
+    if (peer) {
+      this.realtime.emitToUser(peer.profileId, 'message.read', {
+        chatId,
+        byProfileId: profileId,
+        messageId: lastId ?? null,
+        readAt: now.toISOString(),
+      });
+    }
     return { readAt: now };
   }
 
