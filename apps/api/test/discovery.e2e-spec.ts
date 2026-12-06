@@ -176,14 +176,26 @@ describeDb('Discovery (e2e, PostgreSQL)', () => {
     expect(ids).toEqual([people[4].profileId]);
   });
 
-  it('просмотренная карточка не появляется повторно в ленте', async () => {
+  it('выдача ленты не «съедает» подборку: повторный запрос отдаёт те же анкеты', async () => {
     await resetFeedState();
     const first = await http.get('/api/v1/discovery/feed?maxDistanceKm=25&limit=2').set('Authorization', `Bearer ${people[0].token}`).expect(200);
     const shown = (first.body.data.items as Array<{ profileId: string }>).map((i) => i.profileId);
     expect(shown.length).toBeGreaterThan(0);
+    // Просмотр = открытие анкеты, а не факт её показа в ленте (иначе лента пустеет за 2 запроса).
+    await http.post('/api/v1/discovery/views').set('Authorization', `Bearer ${people[0].token}`).send({ profileId: shown[0] }).expect(201);
     const second = await http.get('/api/v1/discovery/feed?maxDistanceKm=25&limit=10').set('Authorization', `Bearer ${people[0].token}`).expect(200);
     const shownAgain = (second.body.data.items as Array<{ profileId: string }>).map((i) => i.profileId);
-    for (const id of shown) expect(shownAgain).not.toContain(id);
+    for (const id of shown) expect(shownAgain).toContain(id);
+  });
+
+  it('просмотр пишется в историю, но не исключает анкету из ленты', async () => {
+    await resetFeedState();
+    const res = await http.get('/api/v1/discovery/feed?maxDistanceKm=25&limit=5').set('Authorization', `Bearer ${people[0].token}`).expect(200);
+    const ids = (res.body.data.items as Array<{ profileId: string }>).map((i) => i.profileId);
+    await http.post('/api/v1/discovery/views').set('Authorization', `Bearer ${people[0].token}`).send({ profileId: ids[0] }).expect(201);
+    const views = await http.get('/api/v1/profile-history/viewed-by-me').set('Authorization', `Bearer ${people[0].token}`).expect(200);
+    const viewed = (views.body.data.items as Array<{ profileId: string }>).map((v) => v.profileId);
+    expect(viewed).toContain(ids[0]);
   });
 
   it('пропуск скрывает анкету, возврат к пропущенным возвращает её', async () => {

@@ -151,7 +151,9 @@ export class DiscoveryService {
    * Лента знакомств.
    * Пайплайн: SQL-префильтр (активные, не я, не заблокированные, пол/возраст/город/онлайн/верификация/фото)
    * → приватный расчёт расстояния по координатам → balanced-ранжирование → пагинация по курсору.
-   * Просмотренные карточки не показываются заново; пропущенные — до 7 дней (кнопка возврата).
+   * Просмотр карточек сам по себе НЕ убирает анкету из ленты (иначе лента «съедает» себя
+   * за пару запросов); из подборки исключаются только пропущенные (до 7 дней) — кнопка
+   * «вернуть пропущенных» их возвращает. Просмотры пишутся в profile_views для истории.
    */
   async feed(userId: string, dto: DiscoveryQueryDto): Promise<FeedResponse> {
     const { profileId, ctx, pref } = await this.viewerContext(userId);
@@ -205,18 +207,11 @@ export class DiscoveryService {
       );
     }
 
-    // Просмотренные (в ленте) и активно пропущенные (7 дней) исключаются.
-    const [viewedRows, skippedRows] = await Promise.all([
-      this.prisma.profileView.findMany({
-        where: { viewerProfileId: profileId, source: "DISCOVERY" },
-        select: { viewedProfileId: true },
-      }),
-      this.prisma.discoverySkip.findMany({
-        where: { profileId, createdAt: { gte: skipSince } },
-        select: { targetProfileId: true },
-      }),
-    ]);
-    for (const v of viewedRows) excluded.add(v.viewedProfileId);
+    // Активно пропущенные (7 дней) исключаются; просмотренные — остаются в подборке.
+    const skippedRows = await this.prisma.discoverySkip.findMany({
+      where: { profileId, createdAt: { gte: skipSince } },
+      select: { targetProfileId: true },
+    });
     const skippedActive = new Set(skippedRows.map((s) => s.targetProfileId));
     for (const s of skippedActive) excluded.add(s);
 
@@ -381,16 +376,10 @@ export class DiscoveryService {
       );
     });
 
-    // Просмотры фиксируются при отдаче карточек (отдельная модель ProfileView, не смешиваем со свайпами).
-    if (items.length > 0) {
-      await this.prisma.profileView.createMany({
-        data: items.map((it) => ({
-          viewerProfileId: profileId,
-          viewedProfileId: it.profileId,
-          source: ProfileViewSource.DISCOVERY,
-        })),
-      });
-    }
+    // ВАЖНО: выдача карточки НЕ считается просмотром. Иначе один запрос ленты «съедает»
+    // подборку и при повторном открытии приложения анкеты заканчиваются.
+    // Просмотр фиксируется, когда пользователь реально открыл анкету
+    // (GET /discovery/profiles/:id) или вызвал POST /discovery/views.
 
     return {
       items,
