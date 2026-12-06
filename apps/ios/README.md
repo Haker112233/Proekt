@@ -24,6 +24,11 @@
 `Theme` (4pt-сетка, палитра, доступные размеры нажатия ≥44pt), offline-состояния
 (`EmptyStateView` «Нет соединения» + повтор).
 
+## Иконка приложения
+
+`LoveFace/Assets.xcassets/AppIcon.appiconset/AppIcon.png` — 1024×1024, без прозрачности
+(требование App Store); заполняет «слот» иконки, который раньше был пустым.
+
 ## Сборка
 
 Требуется macOS 14+, Xcode 15+, [XcodeGen](https://github.com/yonaskolb/XcodeGen):
