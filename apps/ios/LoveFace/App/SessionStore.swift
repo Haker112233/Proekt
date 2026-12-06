@@ -1,85 +1,95 @@
 import Foundation
-import SwiftUI
+import Observation
 
-/// Состояние авторизации приложения:
-/// - восстанавливает сессию из Keychain при запуске (GET /profiles/me);
-/// - держит профиль моего аккаунта;
-/// - запускает/останавливает realtime;
-/// - при 401 разлогинивает.
+/// Состояние сессии: телефон подтверждён, анкета создана, что показывать.
+/// Всё хранится на устройстве — приложение работает самостоятельно.
+@Observable
 @MainActor
-final class SessionStore: ObservableObject {
-    enum Stage: Equatable {
-        case loading
-        case unauthenticated
-        case authenticated
+final class Session {
+    var isRestoring = true
+    var toast: String?
+    /// Принудительный показ онбординга (например, из профиля).
+    var forceOnboarding = false
+
+    private let store = LocalStore.shared
+    /// Монотонная версия данных — заставляет интерфейс перерисоваться
+    /// после изменений в локальной базе (она не входит в Observation-граф Session).
+    var revision = 0
+
+    // MARK: Готовность
+
+    var hasVerifiedPhone: Bool {
+        guard let phone = SecureStore.get(SecureStore.verifiedPhone), !phone.isEmpty else { return false }
+        return true
     }
 
-    @Published private(set) var stage: Stage = .loading
-    @Published private(set) var myProfile: ProfileDetail?
-    @Published private(set) var profileCompleteness: Int = 0
-    @Published var toast: String?
+    var profile: UserProfile? { store.profile }
 
-    private let api: APIClient
-    private let realtime: RealtimeClient
+    /// Пускаем в приложение, если номер подтверждён. Анкету можно заполнить позже —
+    /// как в приложениях знакомств: сначала вход, потом онбординг.
+    var isAuthorized: Bool { hasVerifiedPhone }
 
-    init(api: APIClient = .shared, realtime: RealtimeClient = .shared) {
-        self.api = api
-        self.realtime = realtime
-    }
+    /// Нужен ли онбординг.
+    var needsOnboarding: Bool { profile == nil }
+
+    var incomingLikeCount: Int { _ = revision; return store.incoming.count }
+    var unreadCount: Int { _ = revision; return store.chats.reduce(0) { $0 + $1.unreadCount } }
+    var matchCount: Int { _ = revision; return store.matches.count }
+
+    /// Обновляет счётчики на вкладках и уведомляет подписчиков.
+    func refreshCounts() { revision &+= 1 }
+
+    // MARK: Действия
 
     func restore() async {
-        guard TokenStore.shared.refreshToken != nil else {
-            stage = .unauthenticated
-            return
-        }
-        do {
-            let me: MyProfile = try await api.get("/profiles/me")
-            myProfile = me.profile
-            profileCompleteness = me.profile.completeness ?? 0
-            stage = .authenticated
-            if let token = TokenStore.shared.accessToken { realtime.start(token: token) }
-        } catch {
-            // Нет сети — не разлогиниваем мгновенно: покажем офлайн-состояние, пользователь может выйти вручную.
-            if case APIError.unauthorized = error {
-                logoutLocal()
-            } else {
-                stage = .unauthenticated
-            }
+        isRestoring = false
+        // Наполнение каталога для показа интерфейса — отключается в админке.
+        if AdminSettings.samplesEnabled, hasVerifiedPhone {
+            store.seedCatalogIfNeeded(includeSamples: true)
         }
     }
 
-    func didAuthenticate(tokens: TokenPair, profile: ProfileDetail?) async {
-        TokenStore.shared.save(access: tokens.accessToken, refresh: tokens.refreshToken)
-        myProfile = profile
-        profileCompleteness = profile?.completeness ?? 0
-        stage = .authenticated
-        realtime.start(token: tokens.accessToken)
+    func completePhone() {
+        store.seedCatalogIfNeeded(includeSamples: AdminSettings.samplesEnabled)
     }
 
-    func refreshProfile() async {
-        do {
-            let me: MyProfile = try await api.get("/profiles/me")
-            myProfile = me.profile
-            profileCompleteness = me.profile.completeness ?? 0
-        } catch {
-            // тихо: профиль мог быть ещё не создан
-        }
+    func completeOnboarding(_ profile: UserProfile) {
+        store.saveProfile(profile)
+        store.seedCatalogIfNeeded(includeSamples: AdminSettings.samplesEnabled)
+        forceOnboarding = false
+        showToast("Анкета готова — вас уже видят в ленте")
+    }
+
+    func updateProfile(_ mutate: (inout UserProfile) -> Void) {
+        guard var profile = store.profile else { return }
+        mutate(&profile)
+        store.saveProfile(profile)
     }
 
     func logout() {
-        // best-effort отзыв сессии на сервере: POST /auth/logout требует Bearer access-токен
-        Task { struct Ok: Decodable { let loggedOut: Bool? }
-            _ = try? await api.post("/auth/logout") as Ok
-        }
-        logoutLocal()
+        AuthService.shared.clearVerification()
+        showToast("Вы вышли из аккаунта")
     }
 
-    /// Локальный выход (после удаления аккаунта сервер уже отозвал сессии).
-    func logoutLocal() {
-        TokenStore.shared.clear()
-        realtime.stop()
-        myProfile = nil
-        profileCompleteness = 0
-        stage = .unauthenticated
+    func deleteAccount() {
+        store.deleteAccount()
+        AuthService.shared.clearVerification()
+        AdminSettings.keepAdminAccess()
+    }
+
+    /// Выбранная вкладка (нужно, чтобы кнопки «К знакомствам» переключали раздел).
+    var selectedTab = 0
+
+    func selectTab(_ index: Int) { selectedTab = index }
+
+    func startOnboarding() { forceOnboarding = true }
+    func finishForcedOnboarding() { forceOnboarding = false }
+
+    func showToast(_ text: String) {
+        toast = text
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if toast == text { toast = nil }
+        }
     }
 }

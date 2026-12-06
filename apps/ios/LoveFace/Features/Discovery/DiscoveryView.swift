@@ -1,372 +1,562 @@
 import SwiftUI
 
-/// Лента знакомств: карточка, свайп влево/вправо, кнопки, фильтры, пропущенные.
-/// Все действия идут в реальный API: POST /likes, POST /discovery/skip, GET /discovery/feed.
+/// Лента знакомств: карточки с фото и свайпами, кнопки «пропустить / суперлайк / лайк».
+/// Фишки: нажатие на фото листает снимки, индикаторы страниц, мэтч-экран.
 struct DiscoveryView: View {
-    @StateObject private var model = DiscoveryViewModel()
+    @Environment(Session.self) private var session
+
+    @State private var cards: [Person] = []
+    @State private var drag: CGSize = .zero
+    @State private var isDragging = false
+    @State private var lastMatch: Person?
+    @State private var showFilters = false
+    @State private var showMatch = false
+    @State private var showOnboarding = false
+    @State private var refreshID = UUID()
+
+    private var store: LocalStore { .shared }
 
     var body: some View {
         NavigationStack {
             ZStack {
                 Theme.Color.background.ignoresSafeArea()
-                content
+
+                if session.profile == nil {
+                    EmptyStateView(
+                        symbol: "person.crop.circle.badge.plus",
+                        title: "Заполните анкету",
+                        message: "Чтобы вас показывали другим, нужны имя, город, фото и пара слов о себе.",
+                        actionTitle: "Заполнить анкету"
+                    ) { showOnboarding = true }
+                } else if cards.isEmpty {
+                    EmptyStateView(
+                        symbol: "mappin.slash",
+                        title: "Анкеты закончились",
+                        message: "В выбранном радиусе больше никого нет. Расширьте фильтры или вернитесь позже.",
+                        actionTitle: "Изменить фильтры"
+                    ) { showFilters = true }
+                } else {
+                    cardStack
+                    bottomActions
+                }
             }
             .navigationTitle("Знакомства")
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showFilters = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .foregroundStyle(Theme.Color.textPrimary)
+                    }
+                    .accessibilityLabel("Фильтры")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { model.restoreSkipped() } label: { Image(systemName: "arrow.uturn.backward.circle") }
-                        .accessibilityLabel("Вернуть пропущенных")
+                    NavigationLink { MatchesView() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "heart.circle.fill")
+                            if session.matchCount > 0 {
+                                Text("\(session.matchCount)").font(Theme.Font.captionBold)
+                            }
+                        }
+                        .foregroundStyle(Theme.Color.accent)
+                    }
+                    .accessibilityLabel("Совпадения")
                 }
             }
-            .task { await model.loadIfNeeded() }
+            .onAppear(perform: reload)
+            .onChange(of: session.profile?.isCompleteForFeed) { _, _ in reload() }
+            .sheet(isPresented: $showFilters) { FeedFiltersSheet(onApply: reload) }
+            .sheet(isPresented: $showOnboarding) {
+                if let profile = session.profile {
+                    OnboardingFlowView(profile: profile)
+                }
+            }
+            .fullScreenCover(item: $lastMatch) { person in
+                MatchView(person: person) {
+                    lastMatch = nil
+                }
+            }
         }
     }
 
-    @ViewBuilder private var content: some View {
-        switch model.state {
-        case .loading:
-            ProgressView().tint(Theme.Color.accent)
-        case .empty:
-            EmptyStateView(icon: "sparkles", title: "Пока никого рядом",
-                           message: model.emptyMessage,
-                           actionTitle: "Обновить", action: { Task { await model.reload() } })
-        case .offline(let message):
-            EmptyStateView(icon: "wifi.exclamationmark", title: "Нет соединения",
-                           message: message, actionTitle: "Повторить", action: { Task { await model.reload() } })
-        case .loaded:
-            cardStack
-        }
-    }
+    // MARK: Стопка карточек
 
     private var cardStack: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            if let notice = model.notice {
-                Text(notice)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSecondary)
-                    .padding(.horizontal, Theme.Spacing.md)
-            }
+        GeometryReader { proxy in
             ZStack {
-                ForEach(model.cards.suffix(2).reversed()) { card in
-                    ProfileCardView(card: card) { direction in
-                        // ProfileCardView.SwipeDirection -> DiscoveryViewModel.Swipe
-                        let mapped: DiscoveryViewModel.Swipe = (direction == .like) ? .like : .skip
-                        Task { await model.swipe(mapped) }
-                    }
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .transition(.asymmetric(insertion: .scale(scale: 0.94), removal: .move(edge: .leading).combined(with: .opacity)))
+                ForEach(Array(cards.prefix(3).enumerated().reversed()), id: \.element.id) { index, person in
+                    let isTop = index == 0
+                    PersonCard(person: person)
+                        .scaleEffect(isTop ? 1 : 1 - CGFloat(index) * 0.05)
+                        .offset(y: isTop ? 0 : CGFloat(index) * 12)
+                        .offset(x: isTop ? drag.width : 0, y: isTop ? drag.height * 0.15 : 0)
+                        .rotationEffect(.degrees(isTop ? Double(drag.width / 22) : 0))
+                        .overlay(alignment: .top) {
+                            if isTop {
+                                SwipeStamp(decision: stamp(for: drag.width), opacity: min(abs(drag.width) / 120, 1))
+                                    .padding(.top, 40)
+                            }
+                        }
+                        .gesture(isTop ? dragGesture(width: proxy.size.width) : nil)
+                        .animation(.spring(response: 0.32, dampingFraction: 0.76), value: drag)
+                        .zIndex(Double(3 - index))
                 }
             }
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: model.cards.count)
-
-            actionButtons
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.top, Theme.Spacing.xs)
         }
-        .padding(.bottom, Theme.Spacing.md)
+        .padding(.bottom, 96)
     }
 
-    private var actionButtons: some View {
-        HStack(spacing: Theme.Spacing.lg) {
-            CircleActionButton(icon: "xmark", color: Theme.Color.textSecondary, label: "Пропустить") {
-                Task { await model.swipe(.skip) }
+    private func stamp(for offset: CGFloat) -> LikeDecision? {
+        if offset > 40 { return .like }
+        if offset < -40 { return .skip }
+        return nil
+    }
+
+    private func dragGesture(width: CGFloat) -> some Gesture {
+        DragGesture()
+            .onChanged { value in
+                drag = value.translation
+                isDragging = true
             }
-            CircleActionButton(icon: "paperplane.fill", color: Theme.Color.warning, label: "Лайк со сообщением") {
-                model.showIntroComposer = true
+            .onEnded { value in
+                isDragging = false
+                let threshold = width * 0.28
+                if value.translation.width > threshold {
+                    swipe(.like)
+                } else if value.translation.width < -threshold {
+                    swipe(.skip)
+                } else {
+                    withAnimation { drag = .zero }
+                }
             }
-            CircleActionButton(icon: "heart.fill", color: Theme.Color.accent, label: "Лайк") {
-                Task { await model.swipe(.like) }
+    }
+
+    // MARK: Кнопки
+
+    private var bottomActions: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: Theme.Spacing.lg) {
+                actionButton(.skip)
+                actionButton(.superLike)
+                actionButton(.like)
             }
-        }
-        .sheet(isPresented: $model.showIntroComposer) {
-            IntroComposerView { text in
-                Task { await model.swipe(.likeWithIntro(text)) }
-            }
+            .padding(.bottom, Theme.Spacing.md)
         }
     }
-}
 
-/// Кнопка-круг с обязательной подписью доступности (44pt минимум).
-struct CircleActionButton: View {
-    let icon: String
-    let color: Color
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(color)
-                .frame(width: 56, height: 56)
+    private func actionButton(_ decision: LikeDecision) -> some View {
+        let config: (symbol: String, color: Color, size: CGFloat) = {
+            switch decision {
+            case .skip: return ("xmark", Theme.Color.skip, 28)
+            case .like: return ("heart.fill", Theme.Color.accent, 30)
+            case .superLike: return ("star.fill", Theme.Color.star, 22)
+            }
+        }()
+        return Button {
+            swipe(decision)
+        } label: {
+            Image(systemName: config.symbol)
+                .font(.system(size: config.size, weight: .bold))
+                .foregroundStyle(config.color)
+                .frame(width: decision == .superLike ? 52 : 64, height: decision == .superLike ? 52 : 64)
                 .background(Circle().fill(Theme.Color.surfaceElevated))
                 .overlay(Circle().stroke(Theme.Color.border, lineWidth: 1))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
         }
-        .accessibilityLabel(label)
+        .accessibilityLabel(decision == .skip ? "Пропустить" : decision == .like ? "Нравится" : "Суперлайк")
+    }
+
+    // MARK: Действия
+
+    private func reload() {
+        cards = store.feed
+        drag = .zero
+    }
+
+    private func swipe(_ decision: LikeDecision) {
+        guard let person = cards.first else { return }
+        let direction: CGFloat = decision == .skip ? -1 : 1
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            drag = CGSize(width: direction * 700, height: 40)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            let willMatch = decision != .skip && store.willMatch(person)
+            store.decide(person, decision)
+            cards.removeFirst()
+            drag = .zero
+            if willMatch {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                lastMatch = person
+            }
+            if cards.count <= 2 { cards = store.feed }
+        }
     }
 }
 
-/// Карточка кандидата. Свайп влево — пропуск, вправо — лайк.
-struct ProfileCardView: View {
-    let card: FeedCard
-    let onSwipe: (SwipeDirection) -> Void
-    @State private var offset: CGSize = .zero
+// MARK: - Карточка человека
 
-    enum SwipeDirection { case like, skip }
+struct PersonCard: View {
+    let person: Person
+    @State private var photoIndex = 0
+    @State private var showDetails = false
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                photoLayer
-                LinearGradient(colors: [.clear, Theme.Color.background.opacity(0.95)], startPoint: .center, endPoint: .bottom)
-                infoLayer
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).stroke(Theme.Color.border, lineWidth: 1))
-            .overlay(alignment: .topLeading) { badge("НРАВИТСЯ", color: Theme.Color.accent).opacity(offset.width > 40 ? 1 : 0).padding() }
-            .overlay(alignment: .topTrailing) { badge("ПРОПУСТИТЬ", color: Theme.Color.textSecondary).opacity(offset.width < -40 ? 1 : 0).padding() }
-            .offset(x: offset.width, y: offset.height * 0.05)
-            .rotationEffect(.degrees(Double(offset.width / geo.size.width) * 8))
-            .gesture(
-                DragGesture()
-                    .onChanged { offset = $0.translation }
-                    .onEnded { value in
-                        if value.translation.width > 110 { onSwipe(.like); offset = .zero }
-                        else if value.translation.width < -110 { onSwipe(.skip); offset = .zero }
-                        else { withAnimation(.spring()) { offset = .zero } }
+        ZStack(alignment: .bottomLeading) {
+            photos
+            Theme.Color.photoScrim
+            info
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
+                .stroke(Theme.Color.border.opacity(0.6), lineWidth: 1)
+        )
+        .sheet(isPresented: $showDetails) { PersonDetailsSheet(person: person) }
+    }
+
+    private var photos: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
+                ProfilePhoto(photoID: person.photoIDs[safe: photoIndex])
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+
+                if person.photoIDs.count > 1 {
+                    HStack(spacing: 4) {
+                        ForEach(person.photoIDs.indices, id: \.self) { index in
+                            Capsule()
+                                .fill(index == photoIndex ? .white : .white.opacity(0.35))
+                                .frame(height: 3)
+                        }
                     }
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Анкета \(card.displayName), \(card.age.map { "\($0) лет" } ?? ""), \(card.cityName ?? "")")
-        }
-    }
+                    .padding(.horizontal, Theme.Spacing.sm)
+                    .padding(.top, Theme.Spacing.xs)
 
-    private var photoLayer: some View {
-        ZStack {
-            Theme.Color.surface
-            if let id = card.mainPhotoId, let url = MediaURL.photo(id) {
-                AuthorizedAsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    initialsPlaceholder
+                    HStack(spacing: 0) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { previous() }
+                        Color.clear.contentShape(Rectangle()).onTapGesture { next() }
+                    }
                 }
-            } else {
-                initialsPlaceholder
+
+                if person.isVerified {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.seal.fill")
+                        Text("Проверен")
+                    }
+                    .font(Theme.Font.caption2)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Theme.Color.star.opacity(0.9)))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(Theme.Spacing.md)
+                }
             }
         }
     }
 
-    private var initialsPlaceholder: some View {
-        Text(String(card.displayName.prefix(1)))
-            .font(.system(size: 96, weight: .bold))
-            .foregroundStyle(Theme.Color.textSecondary.opacity(0.5))
-    }
-
-    private var infoLayer: some View {
+    private var info: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Theme.Spacing.xs) {
-                Text("\(card.displayName), \(card.age ?? 0)").font(Theme.Font.title).foregroundStyle(Theme.Color.textPrimary)
-                if card.isVerified == true {
-                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.Color.success)
-                        .accessibilityLabel("Профиль подтверждён")
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
+                Text("\(person.displayName), \(person.age)")
+                    .font(Theme.Font.title)
+                    .foregroundStyle(.white)
+                if person.isOnline {
+                    Circle().fill(Theme.Color.success).frame(width: 8, height: 8)
                 }
-                if card.isOnline == true {
-                    Circle().fill(Theme.Color.success).frame(width: 10, height: 10)
-                        .accessibilityLabel("Онлайн")
+                Spacer()
+                Button {
+                    showDetails = true
+                } label: {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                .accessibilityLabel("Подробнее")
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.and.ellipse")
+                Text(person.city)
+                if let distance = person.distanceKm {
+                    Text("·").foregroundStyle(.white.opacity(0.5))
+                    Text("\(distance) км")
+                }
+                if !person.job.isEmpty {
+                    Text("·").foregroundStyle(.white.opacity(0.5))
+                    Text(person.job).lineLimit(1)
                 }
             }
-            HStack(spacing: Theme.Spacing.xs) {
-                if let city = card.cityName { label(icon: "mappin", text: city) }
-                if let distance = card.distanceKm { label(icon: "location", text: "\(distance) км") }
+            .font(Theme.Font.caption)
+            .foregroundStyle(.white.opacity(0.85))
+
+            if !person.bio.isEmpty {
+                Text(person.bio)
+                    .font(Theme.Font.body)
+                    .foregroundStyle(.white.opacity(0.95))
+                    .lineLimit(3)
+                    .padding(.top, 2)
             }
-            if let bio = card.bio, !bio.isEmpty {
-                Text(bio).font(Theme.Font.body).foregroundStyle(Theme.Color.textSecondary).lineLimit(2)
-            }
-            if let interests = card.interests, !interests.isEmpty {
+
+            if !person.interests.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        ForEach(interests.prefix(6), id: \.self) { chip($0) }
+                    HStack(spacing: 6) {
+                        ForEach(person.interests.prefix(5)) { interest in
+                            Text(interest.title)
+                                .font(Theme.Font.caption2)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(.white.opacity(0.18)))
+                        }
                     }
                 }
+                .padding(.top, 2)
             }
         }
         .padding(Theme.Spacing.md)
+        .padding(.bottom, Theme.Spacing.xs)
     }
 
-    private func label(icon: String, text: String) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: icon).font(.system(size: 12))
-            Text(text).font(Theme.Font.caption)
-        }
-        .foregroundStyle(Theme.Color.textSecondary)
+    private func next() {
+        guard !person.photoIDs.isEmpty else { return }
+        photoIndex = (photoIndex + 1) % person.photoIDs.count
     }
 
-    private func chip(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.Font.caption)
-            .foregroundStyle(Theme.Color.textPrimary)
-            .padding(.horizontal, Theme.Spacing.sm)
-            .padding(.vertical, Theme.Spacing.xxs)
-            .background(Capsule().fill(Theme.Color.surfaceElevated))
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 20, weight: .black))
-            .foregroundStyle(color)
-            .padding(.horizontal, Theme.Spacing.sm)
-            .padding(.vertical, Theme.Spacing.xxs)
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).stroke(color, lineWidth: 3))
-            .rotationEffect(.degrees(-12))
+    private func previous() {
+        guard !person.photoIDs.isEmpty else { return }
+        photoIndex = (photoIndex - 1 + person.photoIDs.count) % person.photoIDs.count
     }
 }
 
-/// Композер вступительного сообщения (текст). Голос/видео — через multipart, следующий шаг.
-struct IntroComposerView: View {
+/// Штамп «Нравится / Пропустить» при перетаскивании.
+struct SwipeStamp: View {
+    let decision: LikeDecision?
+    let opacity: Double
+
+    var body: some View {
+        if let decision {
+            Text(decision == .skip ? "ПРОПУСТИТЬ" : "НРАВИТСЯ")
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .foregroundStyle(decision == .skip ? Theme.Color.skip : Theme.Color.like)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(decision == .skip ? Theme.Color.skip : Theme.Color.like, lineWidth: 3)
+                )
+                .rotationEffect(.degrees(-12))
+                .opacity(opacity)
+        }
+    }
+}
+
+// MARK: - Полная анкета
+
+struct PersonDetailsSheet: View {
+    let person: Person
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    let onSend: (String) -> Void
+    @Environment(Session.self) private var session
+    @State private var showReport = false
+    @State private var reported = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Вступительное сообщение").font(Theme.Font.title)
-            Text("Одно сообщение до мэтча. Его нельзя отправить повторно, даже если лайк будет отменён.")
-                .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-            TextEditor(text: $text)
-                .font(Theme.Font.body)
-                .frame(minHeight: 120)
-                .scrollContentBackground(.hidden)
-                .padding(Theme.Spacing.xs)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
-            HStack {
-                Button("Отмена") { dismiss() }.buttonStyle(SecondaryButtonStyle())
-                Button("Отправить") { onSend(text); dismiss() }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(Theme.Spacing.lg)
-        .presentationDetents([.medium])
-        .background(Theme.Color.background)
-    }
-}
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    TabView {
+                        ForEach(person.photoIDs, id: \.self) { id in
+                            ProfilePhoto(photoID: id)
+                                .frame(height: 420)
+                                .clipped()
+                        }
+                    }
+                    .tabViewStyle(.page)
+                    .frame(height: 420)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl))
 
-// MARK: - ViewModel
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        HStack(spacing: 8) {
+                            Text("\(person.displayName), \(person.age)").font(Theme.Font.title)
+                            if person.isVerified {
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.Color.star)
+                            }
+                        }
+                        Text([person.city, person.job].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .foregroundStyle(Theme.Color.textSecondary)
+                            .font(Theme.Font.body)
 
-@MainActor
-final class DiscoveryViewModel: ObservableObject {
-    enum State { case loading, loaded, empty, offline(String) }
-    enum Swipe { case like, skip, likeWithIntro(String) }
+                        if !person.bio.isEmpty {
+                            Text(person.bio)
+                                .font(Theme.Font.body)
+                                .foregroundStyle(Theme.Color.textPrimary)
+                                .padding(.top, Theme.Spacing.xs)
+                        }
 
-    @Published private(set) var state: State = .loading
-    @Published private(set) var cards: [FeedCard] = []
-    @Published private(set) var notice: String?
-    @Published private(set) var emptyMessage = "Попробуйте расширить фильтры или вернуться позже."
-    @Published var showIntroComposer = false
-    private var nextCursor: String?
-    private var loaded = false
+                        if !person.goals.isEmpty {
+                            detailRow("Ищу", person.goals.map(\.title).joined(separator: ", "))
+                        }
+                        if !person.education.isEmpty { detailRow("Образование", person.education) }
+                        if let height = person.height { detailRow("Рост", "\(height) см") }
 
-    func loadIfNeeded() async {
-        guard !loaded else { return }
-        loaded = true
-        await reload()
-    }
+                        if !person.interests.isEmpty {
+                            SectionTitle(text: "Интересы").padding(.top, Theme.Spacing.xs)
+                            FlowLayout(spacing: 6) {
+                                ForEach(person.interests) { interest in
+                                    Text(interest.title)
+                                        .font(Theme.Font.captionBold)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(Capsule().fill(Theme.Color.surfaceElevated))
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Theme.Spacing.lg)
 
-    func reload() async {
-        state = .loading
-        do {
-            var query: [String: String] = ["limit": "10"]
-            if let nextCursor { query["cursor"] = nextCursor }
-            let page: FeedPage = try await APIClient.shared.get("/discovery/feed", query: query)
-            nextCursor = page.nextCursor
-            notice = page.notice
-            cards = page.items
-            state = cards.isEmpty ? .empty : .loaded
-            if cards.isEmpty { emptyMessage = "Пока никого рядом. Вернитесь позже или измените фильтры." }
-        } catch {
-            state = .offline((error as? LocalizedError)?.errorDescription ?? "Ошибка сети")
-        }
-    }
-
-    func swipe(_ direction: Swipe) async {
-        guard let card = cards.last else { return }
-        switch direction {
-        case .like, .likeWithIntro:
-            do {
-                let result: LikeResult = try await APIClient.shared.post("/likes", body: LikeDTO(targetProfileId: card.profileId))
-                if result.matched == true {
-                    notice = "Это взаимно! Чат уже создан."
+                    Button {
+                        showReport = true
+                    } label: {
+                        Label("Пожаловаться на анкету", systemImage: "exclamationmark.bubble")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Color.textSecondary)
+                    }
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.bottom, Theme.Spacing.xl)
                 }
-            } catch {
-                notice = (error as? LocalizedError)?.errorDescription
             }
-            if case .likeWithIntro(let text) = direction, !text.isEmpty {
-                // Вступительное: multipart POST /intro-messages; текст отправляется отдельным вызовом.
-                await sendIntro(to: card.profileId, text: text)
+            .background(Theme.Color.background.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Закрыть") { dismiss() }
+                }
             }
-        case .skip:
-            _ = try? await APIClient.shared.post("/discovery/skip", body: LikeDTO(targetProfileId: card.profileId)) as _NoData
+            .confirmationDialog("Что не так с анкетой?", isPresented: $showReport, titleVisibility: .visible) {
+                ForEach(ReportReason.allCases) { reason in
+                    Button(reason.title) {
+                        LocalStore.shared.report(person: person, reason: reason.rawValue)
+                        reported = true
+                        dismiss()
+                    }
+                }
+                Button("Отмена", role: .cancel) {}
+            }
         }
-        withAnimation { _ = cards.popLast() }
-        if cards.count <= 2 { await reload() }
+        .preferredColorScheme(.dark)
     }
 
-    private func sendIntro(to profileId: String, text: String) async {
-        // multipart: сервер принимает поле text + idempotencyKey; шлём через URLSession напрямую.
-        guard let url = URL(string: APIClient.defaultBaseURL.absoluteString + "/api/v1/intro-messages") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        let boundary = "----LoveFaceBoundary\(UUID().uuidString)"
-        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        if let token = TokenStore.shared.accessToken { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        var body = Data()
-        func field(_ name: String, _ value: String) {
-            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
-        }
-        field("targetProfileId", profileId)
-        field("text", text)
-        field("idempotencyKey", UUID().uuidString)
-        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-        req.httpBody = body
-        _ = try? await URLSession.shared.data(for: req)
-    }
-
-    func restoreSkipped() {
-        Task {
-            _ = try? await APIClient.shared.post("/discovery/skips/restore") as _NoData
-            nextCursor = nil
-            await reload()
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+            Text(title)
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+                .frame(width: 100, alignment: .leading)
+            Text(value)
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Color.textPrimary)
         }
     }
 }
 
-/// AsyncImage с авторизацией (медиа закрыты токеном).
-struct AuthorizedAsyncImage<Content: View, Placeholder: View>: View {
-    let url: URL
-    @ViewBuilder let content: (Image) -> Content
-    @ViewBuilder let placeholder: () -> Placeholder
-    @State private var image: UIImage?
-    @State private var failed = false
+enum ReportReason: String, CaseIterable, Identifiable {
+    case spam, fake, nudity, minor, abuse, other
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .spam: return "Спам или реклама"
+        case .fake: return "Фейковая анкета / чужие фото"
+        case .nudity: return "Неприемлемые материалы"
+        case .minor: return "Несовершеннолетний"
+        case .abuse: return "Оскорбления или угрозы"
+        case .other: return "Другое"
+        }
+    }
+}
+
+// MARK: - Фильтры ленты
+
+/// Фильтры подбора: кого показывать и город. Меняют анкетные настройки,
+/// после применения лента пересобирается.
+struct FeedFiltersSheet: View {
+    var onApply: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(Session.self) private var session
 
     var body: some View {
-        Group {
-            if let image {
-                content(Image(uiImage: image))
-            } else {
-                placeholder()
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        SectionTitle(text: "Кого показывать")
+                        FlowLayout(spacing: Theme.Spacing.xs) {
+                            ForEach(GenderPreference.allCases) { preference in
+                                ChipView(
+                                    title: preference.title,
+                                    isSelected: session.profile?.seek == preference
+                                ) {
+                                    session.updateProfile { $0.seek = preference }
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        SectionTitle(text: "Город")
+                        if let city = session.profile?.city, !city.isEmpty {
+                            HStack {
+                                Image(systemName: "mappin.and.ellipse").foregroundStyle(Theme.Color.accentSoft)
+                                Text(city)
+                                Spacer()
+                                Button("Изменить") { showCity = true }
+                                    .font(Theme.Font.captionBold)
+                                    .foregroundStyle(Theme.Color.accent)
+                            }
+                            .padding(Theme.Spacing.md)
+                            .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                        } else {
+                            Button("Указать город") { showCity = true }
+                                .buttonStyle(SecondaryButtonStyle())
+                        }
+                    }
+                    .sheet(isPresented: $showCity) {
+                        CitySearchSheet(city: Binding(
+                            get: { session.profile?.city ?? "" },
+                            set: { value in session.updateProfile { $0.city = value } }
+                        ))
+                    }
+
+                    Text("Приложение не использует геолокацию постоянно: город вы указываете сами, а расстояние показывается приблизительно.")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                }
+                .padding(Theme.Spacing.lg)
+            }
+            .background(Theme.Color.background.ignoresSafeArea())
+            .navigationTitle("Фильтры")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Готово") {
+                        onApply()
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
             }
         }
-        .task(id: url) {
-            guard let token = TokenStore.shared.accessToken else { failed = true; return }
-            var req = URLRequest(url: url)
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            if let (data, resp) = try? await URLSession.shared.data(for: req),
-               let http = resp as? HTTPURLResponse, http.statusCode < 400,
-               let ui = UIImage(data: data) {
-                image = ui
-            } else {
-                failed = true
-            }
-        }
+        .preferredColorScheme(.dark)
+    }
+
+    @State private var showCity = false
+}
+
+extension Collection {
+    subscript(safe index: Index) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }

@@ -17,7 +17,7 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>1.0</string>
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>LSRequiresIPhoneOS</key>
@@ -39,7 +39,7 @@
   <key>NSPhotoLibraryAddUsageDescription</key>
   <string>Сохранение фото из переписки.</string>
   <key>NSLocationWhenInUseUsageDescription</key>
-  <string>Геолокация используется только для подбора анкет поблизости; точные координаты другим не видны.</string>
+  <string>Геолокация нужна, чтобы показать город и подобрать анкеты поблизости. Точные координаты другим не видны.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>
@@ -48,11 +48,10 @@
     <key>NSAllowsArbitraryLoads</key>
     <true/>
   </dict>
-  <!-- Адрес сервера «из коробки»: стенд разработки (временный туннель).
-       xcodegen НЕ перезаписывает существующий Info.plist, поэтому значение
-       правится здесь. В приложении адрес можно сменить на экране входа (блок «Сервер»). -->
+  <!-- Адрес API. Пусто — приложение работает полностью на устройстве.
+       Заполняется в админ-панели после покупки сервера. -->
   <key>API_BASE_URL</key>
-  <string>https://flux-compressed-fascinating-midwest.trycloudflare.com</string>
+  <string></string>
   <key>NSHumanReadableCopyright</key>
   <string>LoveFace</string>
 </dict>

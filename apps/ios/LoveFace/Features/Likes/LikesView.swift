@@ -1,113 +1,169 @@
 import SwiftUI
 
-/// Лайки: входящие / исходящие / взаимные (3 вкладки ТЗ).
-/// Входящие с действиями: открыть, ответный лайк, отклонить, пожаловаться.
+/// Входящие симпатии: кто лайкнул вас. Можно ответить взаимностью (мэтч)
+/// или пропустить. Суперлайки отмечены звёздочкой и показываются первыми.
 struct LikesView: View {
-    enum Tab: String, CaseIterable { case incoming = "Входящие", outgoing = "Исходящие", mutual = "Взаимные" }
-    @StateObject private var model = LikesViewModel()
-    @State private var tab: Tab = .incoming
+    @Environment(Session.self) private var session
+    @State private var segment = 0
+    @State private var lastMatch: Person?
+
+    private var store: LocalStore { .shared }
+
+    private var likes: [IncomingLike] {
+        store.incoming.sorted { lhs, rhs in
+            if lhs.isSuperLike != rhs.isSuperLike { return lhs.isSuperLike }
+            return lhs.createdAt > rhs.createdAt
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            ZStack {
+                Theme.Color.background.ignoresSafeArea()
+
+                if segment == 0 {
+                    likesContent
+                } else {
+                    outgoingContent
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                Picker("", selection: $segment) {
+                    Text("Мне (\(likes.count))").tag(0)
+                    Text("От меня").tag(1)
                 }
                 .pickerStyle(.segmented)
-                .padding(Theme.Spacing.md)
-
-                content
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.xs)
+                .background(Theme.Color.background)
             }
-            .background(Theme.Color.background.ignoresSafeArea())
-            .navigationTitle("Лайки")
-            .task { await model.load(tab: tab) }
-            .onChange(of: tab) { _, newValue in Task { await model.load(tab: newValue) } }
-            .refreshable { await model.load(tab: tab) }
+            .navigationTitle("Симпатии")
+            .navigationBarTitleDisplayMode(.inline)
+            .fullScreenCover(item: $lastMatch) { person in
+                MatchView(person: person) { lastMatch = nil }
+            }
         }
     }
 
-    @ViewBuilder private var content: some View {
-        if model.isLoading {
-            ProgressView().tint(Theme.Color.accent).frame(maxHeight: .infinity)
-        } else if let error = model.error {
-            EmptyStateView(icon: "wifi.exclamationmark", title: "Ошибка", message: error, actionTitle: "Повторить") {
-                Task { await model.load(tab: tab) }
-            }
-        } else if model.items.isEmpty {
-            EmptyStateView(icon: "heart", title: "Пусто",
-                           message: tab == .incoming ? "Пока никто не проявил интерес. Заполните анкету и листайте ленту." : "Здесь появятся ваши лайки.",
-                           actionTitle: nil, action: nil)
-        } else {
-            List {
-                ForEach(model.items) { item in
-                    HStack(spacing: Theme.Spacing.md) {
-                        AuthorizedAvatar(photoId: item.mainPhotoId, name: item.displayName ?? "?", size: 56)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 4) {
-                                Text(item.displayName ?? "Профиль").font(Theme.Font.headline)
-                                if item.isVerified == true {
-                                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.Color.success).font(.caption)
-                                }
-                            }
-                            Text(item.age.map { "\($0) лет" } ?? "").font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-                        }
-                        Spacer()
-                        if tab == .incoming, let profileId = item.profileId {
-                            Button {
-                                Task { await model.respond(.like, profileId: profileId) }
-                            } label: { Image(systemName: "heart.fill").foregroundStyle(Theme.Color.accent) }
-                                .accessibilityLabel("Ответный лайк")
-                            Button {
-                                Task { await model.respond(.decline, likeId: item.likeId) }
-                            } label: { Image(systemName: "xmark").foregroundStyle(Theme.Color.textSecondary) }
-                                .accessibilityLabel("Отклонить лайк")
+    // MARK: Входящие
+
+    private var likesContent: some View {
+        Group {
+            if likes.isEmpty {
+                EmptyStateView(
+                    symbol: "heart",
+                    title: "Пока тихо",
+                    message: "Но так бывает недолго: заполненная анкета с фото получает симпатии в первый же день."
+                )
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Spacing.sm),
+                                        GridItem(.flexible(), spacing: Theme.Spacing.sm)],
+                              spacing: Theme.Spacing.sm) {
+                        ForEach(likes) { like in
+                            likeCard(like)
                         }
                     }
-                    .listRowBackground(Theme.Color.surface)
+                    .padding(Theme.Spacing.md)
                 }
             }
-            .scrollContentBackground(.hidden)
         }
     }
-}
 
-@MainActor
-final class LikesViewModel: ObservableObject {
-    enum Respond { case like, decline }
-    @Published private(set) var items: [LikeItem] = []
-    @Published private(set) var isLoading = false
-    @Published private(set) var error: String?
+    private func likeCard(_ like: IncomingLike) -> some View {
+        ZStack(alignment: .bottom) {
+            ProfilePhoto(photoID: like.person.mainPhotoID)
+                .frame(height: 240)
+                .frame(maxWidth: .infinity)
+                .clipped()
 
-    func load(tab: LikesView.Tab) async {
-        isLoading = true; error = nil
-        let path: String
-        switch tab {
-        case .incoming: path = "/likes/incoming"
-        case .outgoing: path = "/likes/outgoing"
-        case .mutual: path = "/likes/mutual"
+            LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text("\(like.person.displayName), \(like.person.age)")
+                        .font(Theme.Font.bodyStrong)
+                        .foregroundStyle(.white)
+                    if like.isSuperLike {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.Color.star)
+                    }
+                }
+                Text(like.person.city)
+                    .font(Theme.Font.caption2)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Spacing.sm)
         }
-        do {
-            struct Page: Decodable { let items: [LikeItem] }
-            let page: Page = try await APIClient.shared.get(path)
-            items = page.items
-        } catch {
-            self.error = (error as? LocalizedError)?.errorDescription
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
+        .overlay(alignment: .topTrailing) {
+            Button {
+                respond(like, like: true)
+            } label: {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Theme.Color.accent))
+            }
+            .padding(8)
+            .accessibilityLabel("Ответить взаимностью")
         }
-        isLoading = false
+        .onTapGesture { respond(like, like: true) }
+        .contextMenu {
+            Button {
+                respond(like, like: true)
+            } label: { Label("Ответить взаимностью", systemImage: "heart.fill") }
+            Button(role: .destructive) {
+                respond(like, like: false)
+            } label: { Label("Пропустить", systemImage: "xmark") }
+        }
     }
 
-    /// Ответный лайк — по профилю; отклонение — по likeId (контракт backend).
-    func respond(_ action: Respond, profileId: String? = nil, likeId: String? = nil) async {
-        switch action {
-        case .like:
-            guard let profileId else { return }
-            _ = try? await APIClient.shared.post("/likes", body: LikeDTO(targetProfileId: profileId)) as LikeResult
-        case .decline:
-            guard let likeId else { return }
-            struct DeclineDTO: Encodable { let likeId: String }
-            struct Declined: Decodable { let declined: Bool? }
-            _ = try? await APIClient.shared.post("/likes/decline", body: DeclineDTO(likeId: likeId)) as Declined
+    // MARK: Исходящие
+
+    private var outgoingContent: some View {
+        ScrollView {
+            if store.matches.isEmpty {
+                EmptyStateView(
+                    symbol: "paperplane",
+                    title: "Симпатий пока нет",
+                    message: "Листайте ленту и ставьте лайки — взаимные появятся во вкладке «Совпадения»."
+                )
+            } else {
+                VStack(spacing: Theme.Spacing.sm) {
+                    SectionTitle(text: "Взаимные")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(store.matches) { match in
+                        NavigationLink { ChatDetailView(chatID: match.chatID) } label: {
+                            HStack(spacing: Theme.Spacing.sm) {
+                                AvatarView(photoID: match.person.mainPhotoID, name: match.person.displayName, size: 52)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(match.person.displayName).font(Theme.Font.headline)
+                                    Text("Можно писать").font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.Color.textSecondary)
+                            }
+                            .cardStyle()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(Theme.Spacing.md)
+            }
         }
-        items.removeAll { $0.likeId == likeId || $0.profileId == profileId }
+    }
+
+    private func respond(_ like: IncomingLike, like isLike: Bool) {
+        let willMatch = isLike
+        store.decide(like.person, isLike ? .like : .skip)
+        store.removeIncoming(like)
+        session.refreshCounts()
+        if willMatch { lastMatch = like.person }
     }
 }

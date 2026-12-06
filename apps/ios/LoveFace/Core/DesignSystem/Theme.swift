@@ -1,25 +1,34 @@
 import SwiftUI
 import UIKit
 
-/// Дизайн-система: тёмный премиальный минимализм, сетка 4pt, палитра ТЗ.
-/// Все отступы кратны 4. Контент — без декоративного шума, высокий контраст текста.
+/// Дизайн-система: тёмная тема, крупные фото, градиентный акцент.
+/// Отступы кратны 4, минимальная зона нажатия 44 pt.
 enum Theme {
-    // Палитра (тёмная основа, тёплый акцент)
     enum Color {
-        static let background = SwiftUI.Color(hex: 0x0E0F13)
-        static let surface = SwiftUI.Color(hex: 0x171922)
-        static let surfaceElevated = SwiftUI.Color(hex: 0x1F2230)
-        static let border = SwiftUI.Color(hex: 0x2A2E3D)
-        static let textPrimary = SwiftUI.Color(hex: 0xF2F3F7)
-        static let textSecondary = SwiftUI.Color(hex: 0x9BA1B0)
-        static let accent = SwiftUI.Color(hex: 0xFF5C7A)      // тёплый акцент (лайк)
-        static let accentSoft = SwiftUI.Color(hex: 0xFF8FA3)
-        static let success = SwiftUI.Color(hex: 0x3DDC84)
-        static let warning = SwiftUI.Color(hex: 0xFFC857)
-        static let danger = SwiftUI.Color(hex: 0xFF5A5A)
+        static let background = SwiftUI.Color(hex: 0x0B0C10)
+        static let surface = SwiftUI.Color(hex: 0x15171F)
+        static let surfaceElevated = SwiftUI.Color(hex: 0x1E212C)
+        static let border = SwiftUI.Color(hex: 0x2B2F3C)
+        static let textPrimary = SwiftUI.Color(hex: 0xF5F6FA)
+        static let textSecondary = SwiftUI.Color(hex: 0x9CA1B2)
+        static let accent = SwiftUI.Color(hex: 0xFF3B6B)
+        static let accentSoft = SwiftUI.Color(hex: 0xFF6B93)
+        static let like = SwiftUI.Color(hex: 0x2BD97C)
+        static let skip = SwiftUI.Color(hex: 0x8B90A0)
+        static let star = SwiftUI.Color(hex: 0x4BA3FF)
+        static let warning = SwiftUI.Color(hex: 0xFFB020)
+        static let danger = SwiftUI.Color(hex: 0xFF4D4F)
+        static let success = SwiftUI.Color(hex: 0x36D399)
+
+        static var accentGradient: LinearGradient {
+            LinearGradient(colors: [accent, accentSoft], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        static var photoScrim: LinearGradient {
+            LinearGradient(colors: [.clear, .black.opacity(0.15), .black.opacity(0.85)],
+                           startPoint: .center, endPoint: .bottom)
+        }
     }
 
-    // Сетка 4pt
     enum Spacing {
         static let xxs: CGFloat = 4
         static let xs: CGFloat = 8
@@ -33,18 +42,21 @@ enum Theme {
     enum Radius {
         static let sm: CGFloat = 8
         static let md: CGFloat = 12
-        static let lg: CGFloat = 20
+        static let lg: CGFloat = 18
+        static let xl: CGFloat = 24
         static let pill: CGFloat = 999
     }
 
     enum Font {
         static let largeTitle = SwiftUI.Font.system(size: 32, weight: .bold, design: .rounded)
-        static let title = SwiftUI.Font.system(size: 24, weight: .semibold, design: .rounded)
+        static let title = SwiftUI.Font.system(size: 24, weight: .bold, design: .rounded)
         static let title2 = SwiftUI.Font.system(size: 20, weight: .semibold, design: .rounded)
-        static let headline = SwiftUI.Font.system(size: 18, weight: .semibold)
+        static let headline = SwiftUI.Font.system(size: 17, weight: .semibold)
         static let body = SwiftUI.Font.system(size: 15, weight: .regular)
+        static let bodyStrong = SwiftUI.Font.system(size: 15, weight: .semibold)
         static let caption = SwiftUI.Font.system(size: 13, weight: .regular)
         static let captionBold = SwiftUI.Font.system(size: 13, weight: .semibold)
+        static let caption2 = SwiftUI.Font.system(size: 11, weight: .medium)
     }
 }
 
@@ -57,51 +69,71 @@ extension SwiftUI.Color {
     }
 }
 
-// MARK: - Общие компоненты
+// MARK: - Кнопки
 
-/// Основная кнопка с гарантированной доступностью (min 44pt).
+/// Главная кнопка: градиент, высота 52.
 struct PrimaryButtonStyle: ButtonStyle {
-    var color: SwiftUI.Color = Theme.Color.accent
-    var isLoading: Bool = false
+    var isLoading = false
+    var enabled = true
 
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            if isLoading { ProgressView().tint(.white) }
-            configuration.label
+        ZStack {
+            if enabled {
+                Theme.Color.accentGradient
+            } else {
+                Theme.Color.surfaceElevated
+            }
+            if isLoading {
+                ProgressView().tint(.white)
+            } else {
+                configuration.label
+                    .font(Theme.Font.bodyStrong)
+                    .foregroundStyle(enabled ? .white : Theme.Color.textSecondary)
+            }
         }
-        .font(Theme.Font.headline)
-        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, minHeight: 52)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(color.opacity(configuration.isPressed ? 0.8 : 1)))
-        .contentShape(Rectangle())
+        .clipShape(Capsule())
+        .opacity(configuration.isPressed ? 0.85 : 1)
+        .scaleEffect(configuration.isPressed ? 0.99 : 1)
+        .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
+/// Вторичная кнопка: обводка.
 struct SecondaryButtonStyle: ButtonStyle {
+    var compact = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.Font.headline)
+            .font(Theme.Font.bodyStrong)
             .foregroundStyle(Theme.Color.textPrimary)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.Color.border, lineWidth: 1))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .padding(.horizontal, compact ? Theme.Spacing.sm : Theme.Spacing.md)
+            .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 36 : 48)
+            .background(Capsule().fill(Theme.Color.surfaceElevated))
+            .overlay(Capsule().stroke(Theme.Color.border, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
-/// Поле ввода с подписью и поддержкой ошибок, доступное для VoiceOver.
+// MARK: - Поля ввода
+
 struct LabeledField: View {
     let title: String
     let placeholder: String
     @Binding var text: String
-    var secure: Bool = false
+    var secure = false
     var keyboard: UIKeyboardType = .default
+    var contentType: UITextContentType?
     var errorText: String?
+    var caption: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(title)
-                .font(Theme.Font.captionBold)
-                .foregroundStyle(Theme.Color.textSecondary)
+            if !title.isEmpty {
+                Text(title)
+                    .font(Theme.Font.captionBold)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
             Group {
                 if secure {
                     SecureField(placeholder, text: $text)
@@ -109,41 +141,141 @@ struct LabeledField: View {
                     TextField(placeholder, text: $text)
                 }
             }
-            .keyboardType(keyboard)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .keyboardType(keyboard)
+            .textContentType(contentType)
+            .font(Theme.Font.body)
+            .foregroundStyle(Theme.Color.textPrimary)
             .padding(.horizontal, Theme.Spacing.md)
             .frame(minHeight: 52)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(errorText == nil ? Theme.Color.border : Theme.Color.danger, lineWidth: 1))
-            .accessibilityLabel(title)
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.md)
+                    .stroke(errorText == nil ? Theme.Color.border : Theme.Color.danger, lineWidth: 1)
+            )
             if let errorText {
                 Text(errorText).font(Theme.Font.caption).foregroundStyle(Theme.Color.danger)
+            }
+            if let caption {
+                Text(caption).font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
             }
         }
     }
 }
 
-/// Заглушка «нет соединения» / «пусто» — единый вид для offline-состояний.
+// MARK: - Чипы и теги
+
+struct ChipView: View {
+    let title: String
+    var isSelected = false
+    var action: (() -> Void)?
+
+    var body: some View {
+        Button {
+            action?()
+        } label: {
+            Text(title)
+                .font(Theme.Font.captionBold)
+                .foregroundStyle(isSelected ? .white : Theme.Color.textPrimary)
+                .padding(.horizontal, Theme.Spacing.md)
+                .frame(minHeight: 36)
+                .background(
+                    Capsule().fill(isSelected ? Theme.Color.accent : Theme.Color.surfaceElevated)
+                )
+                .overlay(Capsule().stroke(isSelected ? .clear : Theme.Color.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Фотографии
+
+/// Фото из локального хранилища или из системного каталога (bundle:).
+struct ProfilePhoto: View {
+    let photoID: String?
+    var contentMode: ContentMode = .fill
+
+    var body: some View {
+        if let photoID, let image = Self.image(photoID) {
+            Image(uiImage: image)
+                .resizable()
+                .aspectRatio(contentMode: contentMode)
+        } else {
+            ZStack {
+                Theme.Color.surfaceElevated
+                Image(systemName: "person.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(Theme.Color.textSecondary.opacity(0.5))
+            }
+        }
+    }
+
+    static func image(_ id: String) -> UIImage? {
+        if id.hasPrefix("bundle:") {
+            return UIImage(named: String(id.dropFirst("bundle:".count)))
+        }
+        return PhotoStore.shared.image(id)
+    }
+}
+
+struct AvatarView: View {
+    let photoID: String?
+    let name: String
+    var size: CGFloat = 48
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.Color.surfaceElevated)
+            if photoID != nil {
+                ProfilePhoto(photoID: photoID)
+            } else {
+                Text(String(name.prefix(1)).uppercased())
+                    .font(.system(size: size * 0.4, weight: .semibold))
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityLabel("Фото \(name)")
+    }
+}
+
+// MARK: - Прочее
+
+struct SectionTitle: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(Theme.Font.captionBold)
+            .foregroundStyle(Theme.Color.textSecondary)
+            .textCase(.uppercase)
+            .kerning(0.6)
+    }
+}
+
 struct EmptyStateView: View {
-    let icon: String
+    let symbol: String
     let title: String
     let message: String
     var actionTitle: String?
     var action: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: icon)
+        VStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: symbol)
                 .font(.system(size: 44, weight: .light))
-                .foregroundStyle(Theme.Color.textSecondary)
-            Text(title).font(Theme.Font.headline).foregroundStyle(Theme.Color.textPrimary)
+                .foregroundStyle(Theme.Color.accentSoft)
+            Text(title).font(Theme.Font.title2).foregroundStyle(Theme.Color.textPrimary)
             Text(message)
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.Color.textSecondary)
                 .multilineTextAlignment(.center)
             if let actionTitle, let action {
-                Button(actionTitle, action: action).buttonStyle(SecondaryButtonStyle()).frame(maxWidth: 260)
+                Button(actionTitle, action: action)
+                    .buttonStyle(SecondaryButtonStyle())
+                    .frame(maxWidth: 240)
+                    .padding(.top, Theme.Spacing.xs)
             }
         }
         .padding(Theme.Spacing.lg)
@@ -151,90 +283,11 @@ struct EmptyStateView: View {
     }
 }
 
-/// Аватар-кружок с инициалом — используется там, где фото недоступно.
-struct AvatarView: View {
-    let photoId: String?
-    let name: String
-    var size: CGFloat = 48
-
-    var body: some View {
-        ZStack {
-            Circle().fill(Theme.Color.surfaceElevated)
-            if let photoId, let url = MediaURL.photo(photoId) {
-                AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Text(initial).font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(Theme.Color.textSecondary)
-                    }
-                }
-            } else {
-                Text(initial).font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(Theme.Color.textSecondary)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .accessibilityLabel("Фото \(name)")
+extension View {
+    func cardStyle() -> some View {
+        self
+            .padding(Theme.Spacing.md)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.lg).fill(Theme.Color.surface))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).stroke(Theme.Color.border, lineWidth: 1))
     }
-
-    private var initial: String { String(name.prefix(1)).uppercased() }
-}
-
-/// Безопасные URL для медиа. Фото требуют авторизации на backend,
-/// поэтому для демонстрации используется тот же API-хост (см. MediaLoader для токена).
-enum MediaURL {
-    static func photo(_ id: String) -> URL? {
-        URL(string: APIClient.defaultBaseURL.absoluteString + "/api/v1/media/photo/\(id)")
-    }
-}
-
-/// Аватар, который грузит фото с токеном (медиа на backend закрыты авторизацией).
-/// Раньше здесь был AsyncImage без заголовка — на устройстве аватарки не появлялись.
-struct AuthorizedAvatar: View {
-    let photoId: String?
-    let name: String
-    var size: CGFloat = 48
-    @State private var image: UIImage?
-
-    var body: some View {
-        ZStack {
-            Circle().fill(Theme.Color.surfaceElevated)
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Text(initial)
-                    .font(.system(size: size * 0.4, weight: .semibold))
-                    .foregroundStyle(Theme.Color.textSecondary)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .task(id: photoId) { await load() }
-        .accessibilityLabel("Фото \(name)")
-    }
-
-    private func load() async {
-        guard let photoId, let url = MediaURL.photo(photoId) else { image = nil; return }
-        if let cached = ImageCache.shared.get(url) { image = cached; return }
-        guard let token = TokenStore.shared.accessToken else { return }
-        var req = URLRequest(url: url)
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.cachePolicy = .returnCacheDataElseLoad
-        if let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, http.statusCode < 400,
-           let ui = UIImage(data: data) {
-            ImageCache.shared.put(url, ui)
-            image = ui
-        }
-    }
-
-    private var initial: String { String(name.prefix(1)).uppercased() }
-}
-
-/// Небольшой кэш картинок, чтобы аватары не перезагружались на каждый экран.
-final class ImageCache {
-    static let shared = ImageCache()
-    private let cache = NSCache<NSURL, UIImage>()
-    func get(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
-    func put(_ url: URL, _ image: UIImage) { cache.setObject(image, forKey: url as NSURL) }
 }

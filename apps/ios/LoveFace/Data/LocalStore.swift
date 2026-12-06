@@ -1,0 +1,242 @@
+import Foundation
+import Observation
+
+/// Локальная база приложения (JSON-файлы в Application Support).
+///
+/// Приложение полностью работает без сервера: аккаунт, анкеты, лайки,
+/// мэтчи и переписка живут на устройстве. Когда появится backend, сюда
+/// добавляется синхронизация — интерфейс экранов при этом не меняется.
+@Observable
+final class LocalStore {
+    static let shared = LocalStore()
+
+    private let root: URL
+    private let encoder: JSONEncoder
+    private let decoder: JSONDecoder
+
+    private(set) var profile: UserProfile?
+    /// Люди, которых видно в ленте (демо-наполнение для показа интерфейса —
+    /// убирается в админке одним переключателем).
+    private(set) var catalog: [Person] = []
+    /// Кого я лайкнул / пропустил: id → решение.
+    private(set) var decisions: [String: LikeDecision] = [:]
+    /// Входящие лайки мне.
+    private(set) var incoming: [IncomingLike] = []
+    /// Мэтчи.
+    private(set) var matches: [Match] = []
+    /// Чаты: id → Chat.
+    private(set) var chats: [Chat] = []
+
+    private init() {
+        root = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("LoveFace", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        load()
+    }
+
+    // MARK: Файлы
+
+    private func url(_ name: String) -> URL { root.appendingPathComponent("\(name).json") }
+
+    private func read<T: Decodable>(_ name: String, as: T.Type) -> T? {
+        guard let data = try? Data(contentsOf: url(name)) else { return nil }
+        return try? decoder.decode(T.self, from: data)
+    }
+
+    private func write<T: Encodable>(_ value: T, to name: String) {
+        guard let data = try? encoder.encode(value) else { return }
+        try? data.write(to: url(name), options: .atomic)
+    }
+
+    private func load() {
+        profile = read("profile", as: UserProfile.self)
+        catalog = read("catalog", as: [Person].self) ?? []
+        decisions = read("decisions", as: [String: LikeDecision].self) ?? [:]
+        incoming = read("incoming", as: [IncomingLike].self) ?? []
+        matches = read("matches", as: [Match].self) ?? []
+        chats = read("chats", as: [Chat].self) ?? []
+    }
+
+    // MARK: Аккаунт
+
+    func saveProfile(_ value: UserProfile) {
+        profile = value
+        write(value, to: "profile")
+    }
+
+    func deleteAccount() {
+        profile = nil
+        decisions = [:]
+        incoming = []
+        matches = []
+        chats = []
+        catalog = []
+        for name in ["profile", "catalog", "decisions", "incoming", "matches", "chats"] {
+            try? FileManager.default.removeItem(at: url(name))
+        }
+        PhotoStore.shared.deleteAll()
+    }
+
+    // MARK: Лента
+
+    /// Анкеты к показу: не я, не скрытые, подходящий пол, ещё не оценены.
+    var feed: [Person] {
+        guard let me = profile else { return [] }
+        return catalog.filter { person in
+            person.id != me.id
+                && !person.isHidden
+                && me.seek.matches(person.gender)
+                && decisions[person.id] == nil
+        }
+    }
+
+    func decide(_ person: Person, _ decision: LikeDecision) {
+        decisions[person.id] = decision
+        write(decisions, to: "decisions")
+
+        // Взаимность: с вероятностью из демо-профиля человек «отвечает» лайком.
+        guard decision != .skip else { return }
+        let asksBack = incoming.contains { $0.person.id == person.id }
+        if decision == .superLike || asksBack || person.wantsMatch {
+            createMatch(with: person)
+            incoming.removeAll { $0.person.id == person.id }
+            write(incoming, to: "incoming")
+        }
+    }
+
+    /// Ответит ли человек взаимностью (для показа мэтч-экрана до записи решения).
+    func willMatch(_ person: Person) -> Bool {
+        if person.wantsMatch { return true }
+        return incoming.contains { $0.person.id == person.id }
+    }
+
+    /// Убирает входящий лайк из списка (после ответа).
+    func removeIncoming(_ like: IncomingLike) {
+        incoming.removeAll { $0.id == like.id }
+        write(incoming, to: "incoming")
+    }
+
+    func undoDecision(_ person: Person) {
+        decisions.removeValue(forKey: person.id)
+        write(decisions, to: "decisions")
+    }
+
+    private func createMatch(with person: Person) {
+        guard !matches.contains(where: { $0.person.id == person.id }) else { return }
+        let chat = Chat(id: UUID().uuidString, person: person, messages: [], unreadCount: 0, isMuted: false, createdAt: Date())
+        matches.insert(Match(id: UUID().uuidString, person: person, createdAt: Date(), hasChat: true, chatID: chat.id), at: 0)
+        chats.insert(chat, at: 0)
+        write(matches, to: "matches")
+        write(chats, to: "chats")
+    }
+
+    // MARK: Мэтчи и чаты
+
+    func chat(id: String) -> Chat? { chats.first { $0.id == id } }
+
+    func send(_ text: String, in chatID: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
+        let message = ChatMessage(
+            id: UUID().uuidString,
+            chatID: chatID,
+            senderID: "me",
+            text: trimmed,
+            createdAt: Date(),
+            isRead: true
+        )
+        chats[index].messages.append(message)
+        write(chats, to: "chats")
+        autoReply(in: index)
+    }
+
+    func markRead(chatID: String) {
+        guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
+        chats[index].unreadCount = 0
+        write(chats, to: "chats")
+    }
+
+    func toggleMute(chatID: String) {
+        guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
+        chats[index].isMuted.toggle()
+        write(chats, to: "chats")
+    }
+
+    func deleteChat(id: String) {
+        chats.removeAll { $0.id == id }
+        matches.removeAll { $0.chatID == id }
+        write(chats, to: "chats")
+        write(matches, to: "matches")
+    }
+
+    func report(person: Person, reason: String) {
+        let entry = ["personId": person.id, "reason": reason, "date": ISO8601DateFormatter().string(from: Date())]
+        var log = read("reports", as: [[String: String]].self) ?? []
+        log.append(entry)
+        write(log, to: "reports")
+        block(person: person)
+    }
+
+    func block(person: Person) {
+        catalog.removeAll { $0.id == person.id }
+        chat(for: person).map { deleteChat(id: $0.id) }
+        write(catalog, to: "catalog")
+    }
+
+    private func chat(for person: Person) -> Chat? {
+        chats.first { $0.person.id == person.id }
+    }
+
+    /// Ответ собеседника — чтобы переписка в готовом приложении не была «в пустоту».
+    private func autoReply(in index: Int) {
+        let person = chats[index].person
+        let lines = person.replyLines
+        guard !lines.isEmpty else { return }
+        let reply = lines.randomElement() ?? ""
+        let chatID = chats[index].id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let idx = self.chats.firstIndex(where: { $0.id == chatID }) else { return }
+            let message = ChatMessage(
+                id: UUID().uuidString,
+                chatID: chatID,
+                senderID: person.id,
+                text: reply,
+                createdAt: Date(),
+                isRead: false
+            )
+            self.chats[idx].messages.append(message)
+            self.chats[idx].unreadCount += 1
+            self.write(self.chats, to: "chats")
+        }
+    }
+
+    // MARK: Наполнение каталога
+
+    /// Демо-анкеты для показа интерфейса (в админке отключаются).
+    func seedCatalogIfNeeded(includeSamples: Bool) {
+        guard catalog.isEmpty, includeSamples else { return }
+        catalog = SampleData.people
+        incoming = SampleData.incomingLikes
+        write(catalog, to: "catalog")
+        write(incoming, to: "incoming")
+    }
+
+    func clearCatalog() {
+        catalog = []
+        incoming = []
+        decisions = [:]
+        matches = []
+        chats = []
+        for name in ["catalog", "incoming", "decisions", "matches", "chats"] {
+            try? FileManager.default.removeItem(at: url(name))
+        }
+    }
+}

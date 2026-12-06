@@ -1,235 +1,238 @@
 import SwiftUI
 import PhotosUI
 
-/// Мой профиль: фото, данные, % заполнения, редактирование, публикация, предпросмотр.
+/// Мой профиль: предпросмотр анкеты, как её видят другие, полнота профиля
+/// и редактирование всех разделов.
 struct ProfileView: View {
-    @EnvironmentObject var session: SessionStore
-    @StateObject private var model = ProfileViewModel()
-    @State private var pickerItems: [PhotosPickerItem] = []
+    @Environment(Session.self) private var session
+    @State private var editing = false
+    @State private var photoIndex = 0
+    @State private var showOnboarding = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    header
-                    completenessCard
-                    photosSection
-                    detailsSection
-                    publishSection
+            Group {
+                if let profile = session.profile {
+                    content(profile)
+                } else {
+                    EmptyStateView(
+                        symbol: "person.crop.circle.badge.plus",
+                        title: "Анкета не заполнена",
+                        message: "Заполните профиль — и вас начнут показывать в ленте.",
+                        actionTitle: "Заполнить анкету",
+                        action: { showOnboarding = true }
+                    )
                 }
-                .padding(Theme.Spacing.lg)
             }
             .background(Theme.Color.background.ignoresSafeArea())
             .navigationTitle("Профиль")
-            .task {
-                await model.load()
-                await session.refreshProfile()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if session.profile != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Изменить") { editing = true }
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.Color.accent)
+                    }
+                }
             }
-            .onChange(of: pickerItems) { _, items in
-                Task {
-                    for item in items {
-                        if let data = try? await item.loadTransferable(type: Data.self) {
-                            await model.uploadPhoto(data)
+            .sheet(isPresented: $editing) {
+                if let profile = session.profile {
+                    ProfileEditView(profile: profile)
+                }
+            }
+            .sheet(isPresented: $showOnboarding) {
+                OnboardingFlowView(profile: session.profile ?? .empty(phone: SecureStore.get(SecureStore.verifiedPhone) ?? ""))
+            }
+        }
+    }
+
+    private func content(_ profile: UserProfile) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                completeness(profile)
+
+                // Фото + основное
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    photoCarousel(profile)
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
+                        Text("\(profile.displayName), \(profile.age)")
+                            .font(Theme.Font.title)
+                            .foregroundStyle(Theme.Color.textPrimary)
+                        Spacer()
+                        Button {
+                            editing = true
+                        } label: {
+                            Image(systemName: "pencil.circle.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(Theme.Color.accent)
                         }
                     }
-                    pickerItems = []
+                    HStack(spacing: 6) {
+                        Image(systemName: "mappin.and.ellipse")
+                        Text(profile.city.isEmpty ? "Город не указан" : profile.city)
+                        if !profile.job.isEmpty {
+                            Text("·")
+                            Text(profile.job).lineLimit(1)
+                        }
+                    }
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textSecondary)
+
+                    if !profile.bio.isEmpty {
+                        Text(profile.bio)
+                            .font(Theme.Font.body)
+                            .foregroundStyle(Theme.Color.textPrimary)
+                    }
                 }
+
+                if !profile.interests.isEmpty {
+                    section("Интересы") {
+                        FlowLayout(spacing: 6) {
+                            ForEach(profile.interests) { interest in
+                                Text(interest.title)
+                                    .font(Theme.Font.captionBold)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(Capsule().fill(Theme.Color.surfaceElevated))
+                            }
+                        }
+                    }
+                }
+
+                if !profile.goals.isEmpty {
+                    section("Цель знакомств") {
+                        Text(profile.goals.map(\.title).joined(separator: ", "))
+                            .font(Theme.Font.body)
+                    }
+                }
+
+                if !profile.education.isEmpty || profile.height != nil {
+                    section("Обо мне") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !profile.education.isEmpty {
+                                detail("Образование", profile.education)
+                            }
+                            if let height = profile.height {
+                                detail("Рост", "\(height) см")
+                            }
+                        }
+                    }
+                }
+
+                visibleToggle(profile)
             }
+            .padding(Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.xl)
         }
     }
 
-    private var header: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            AuthorizedAvatar(photoId: session.myProfile?.mainPhotoId, name: session.myProfile?.displayName ?? "?", size: 72)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(session.myProfile?.displayName ?? "Анкета не заполнена")
-                    .font(Theme.Font.title)
+    private func completeness(_ profile: UserProfile) -> some View {
+        let score = completionScore(profile)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Анкета заполнена на \(score)%")
+                    .font(Theme.Font.captionBold)
                     .foregroundStyle(Theme.Color.textPrimary)
-                if let city = session.myProfile?.cityName {
-                    Label(city, systemImage: "mappin").font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-                }
-                if session.myProfile?.isPaused == true {
-                    Text("Анкета на паузе").font(Theme.Font.captionBold).foregroundStyle(Theme.Color.warning)
-                }
-            }
-            Spacer()
-        }
-    }
-
-    private var completenessCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack {
-                Text("Заполнение").font(Theme.Font.captionBold).foregroundStyle(Theme.Color.textSecondary)
                 Spacer()
-                Text("\(model.completeness)%").font(Theme.Font.captionBold).foregroundStyle(Theme.Color.accent)
-            }
-            ProgressView(value: Double(model.completeness), total: 100)
-                .tint(Theme.Color.accent)
-            if model.completeness < 100 {
-                Text(model.nextTip).font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-            }
-        }
-        .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surface))
-    }
-
-    private var photosSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack {
-                Text("Фото").font(Theme.Font.headline).foregroundStyle(Theme.Color.textPrimary)
-                Spacer()
-                PhotosPicker(selection: $pickerItems, maxSelectionCount: 10 - model.photos.count, matching: .images) {
-                    Label("Добавить", systemImage: "plus")
+                if score < 100 {
+                    Button("Дозаполнить") { editing = true }
                         .font(Theme.Font.captionBold)
                         .foregroundStyle(Theme.Color.accent)
                 }
-                .disabled(model.photos.count >= 10)
             }
-            Text("До 10 фото. Первое — главное; порядок перетаскиванием.")
-                .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.xs), count: 3), spacing: Theme.Spacing.xs) {
-                ForEach(model.photos) { photo in
-                    ZStack(alignment: .topTrailing) {
-                        AuthorizedAvatar(photoId: photo.id, name: "фото", size: 96)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
-                            .onTapGesture { Task { await model.makeMain(photo) } }
-                        if photo.moderationStatus == "PENDING" {
-                            Text("на проверке")
-                                .font(.system(size: 9, weight: .semibold))
-                                .padding(3)
-                                .background(Capsule().fill(Theme.Color.warning))
-                                .foregroundStyle(.black)
-                                .padding(4)
-                        }
-                        if session.myProfile?.mainPhotoId == photo.id {
-                            Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(Theme.Color.warning).padding(6)
-                        }
+            ProgressView(value: Double(score), total: 100)
+                .tint(Theme.Color.accent)
+            if score < 100 {
+                Text("Полные анкеты получают в разы больше симпатий.")
+                    .font(Theme.Font.caption2)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
+        }
+        .cardStyle()
+    }
+
+    private func completionScore(_ profile: UserProfile) -> Int {
+        var score = 0
+        let checks: [Bool] = [
+            !profile.displayName.isEmpty,
+            !profile.city.isEmpty,
+            profile.photoIDs.count >= 1,
+            profile.photoIDs.count >= 3,
+            !profile.bio.isEmpty,
+            !profile.interests.isEmpty,
+            !profile.goals.isEmpty,
+            !profile.job.isEmpty
+        ]
+        for check in checks where check { score += 12 }
+        return min(score, 99)
+    }
+
+    private func photoCarousel(_ profile: UserProfile) -> some View {
+        Group {
+            if profile.photoIDs.isEmpty {
+                VStack(spacing: Theme.Spacing.xs) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 34))
+                        .foregroundStyle(Theme.Color.textSecondary)
+                    Text("Добавьте фото").font(Theme.Font.bodyStrong)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 380)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.xl).fill(Theme.Color.surface))
+                .onTapGesture { editing = true }
+            } else {
+                TabView(selection: $photoIndex) {
+                    ForEach(Array(profile.photoIDs.enumerated()), id: \.offset) { index, id in
+                        ProfilePhoto(photoID: id)
+                            .frame(height: 420)
+                            .clipped()
+                            .tag(index)
                     }
                 }
-            }
-            if model.isUploading { ProgressView().tint(Theme.Color.accent) }
-        }
-    }
-
-    private var detailsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            LabeledField(title: "Имя", placeholder: "Как к вам обращаться", text: $model.displayName)
-            LabeledField(title: "Город", placeholder: "Москва", text: $model.cityName)
-            LabeledField(title: "О себе", placeholder: "Коротко о себе", text: $model.bio)
-            Picker("Цель знакомств", selection: $model.goal) {
-                Text("Не выбрано").tag("")
-                Text("Серьёзные отношения").tag("SERIOUS")
-                Text("Дружба").tag("FRIENDSHIP")
-                Text("Общение").tag("CHATTING")
-            }
-            .font(Theme.Font.body)
-            Button("Сохранить") { Task { await model.save(); await session.refreshProfile() } }
-                .buttonStyle(PrimaryButtonStyle(isLoading: model.isSaving))
-        }
-        .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surface))
-    }
-
-    private var publishSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Публикация").font(Theme.Font.headline).foregroundStyle(Theme.Color.textPrimary)
-            Text("Анкета видна другим только после принятия документов, заполнения имени, города и хотя бы одного фото.")
-                .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-            Button("Опубликовать анкету") { Task { await model.publish(); await session.refreshProfile() } }
-                .buttonStyle(PrimaryButtonStyle(color: Theme.Color.success, isLoading: model.isPublishing))
-            if let message = model.message {
-                Text(message).font(Theme.Font.caption).foregroundStyle(Theme.Color.success)
+                .tabViewStyle(.page)
+                .frame(height: 420)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl))
             }
         }
-        .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surface))
-    }
-}
-
-@MainActor
-final class ProfileViewModel: ObservableObject {
-    @Published var displayName = ""
-    @Published var cityName = ""
-    @Published var bio = ""
-    @Published var goal = ""
-    @Published private(set) var photos: [PhotoRef] = []
-    @Published private(set) var completeness = 0
-    @Published private(set) var isSaving = false
-    @Published private(set) var isUploading = false
-    @Published private(set) var isPublishing = false
-    @Published var message: String?
-
-    private struct MediaList: Decodable {
-        let photos: [PhotoRef]
-        let mainPhotoId: String?
-        let limits: Limits?
-        struct Limits: Decodable { let maxPhotos: Int?; let maxVideoSec: Int? }
     }
 
-    var nextTip: String {
-        if photos.isEmpty { return "Добавьте хотя бы одно фото — без него анкету нельзя опубликовать." }
-        if cityName.isEmpty { return "Укажите город." }
-        if bio.isEmpty { return "Добавьте описание — так больше откликов." }
-        return "Заполните интересы и цели."
-    }
-
-    func load() async {
-        do {
-            let me: MyProfile = try await APIClient.shared.get("/profiles/me")
-            displayName = me.profile.displayName
-            cityName = me.profile.cityName ?? ""
-            bio = me.profile.bio ?? ""
-            completeness = me.profile.completeness ?? 0
-            let media: MediaList = try await APIClient.shared.get("/profiles/me/media")
-            photos = media.photos
-        } catch { /* профиль может быть ещё не создан */ }
-    }
-
-    func save() async {
-        isSaving = true
-        // Первое сохранение требует явный gender (back-end не подставляет техн. дефолт).
-        _ = try? await APIClient.shared.patch("/profiles/me", body: ProfileUpdateDTO(displayName: displayName, gender: nil, cityName: cityName, bio: bio)) as MyProfile
-        await load()
-        isSaving = false
-    }
-
-    func uploadPhoto(_ data: Data) async {
-        isUploading = true
-        defer { isUploading = false }
-        guard let url = URL(string: APIClient.defaultBaseURL.absoluteString + "/api/v1/profiles/me/media/photos") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        let boundary = "----LF\(UUID().uuidString)"
-        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        if let token = TokenStore.shared.accessToken { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        var body = Data()
-        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
-        body.append(data)
-        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
-        req.httpBody = body
-        if let (_, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
-            message = "Фото не загружено (проверьте формат и размер)."
+    private func visibleToggle(_ profile: UserProfile) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(profile.isHidden ? "Анкета скрыта" : "Анкета видна другим")
+                    .font(Theme.Font.bodyStrong)
+                Text(profile.isHidden
+                     ? "Вас не показывают в ленте, но переписки остаются."
+                     : "Вас показывают людям в выбранном городе.")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(
+                get: { !profile.isHidden },
+                set: { value in session.updateProfile { $0.isHidden = !value } }
+            ))
+            .labelsHidden()
+            .tint(Theme.Color.accent)
         }
-        await load()
+        .cardStyle()
     }
 
-    func makeMain(_ photo: PhotoRef) async {
-        struct MainDTO: Encodable { let photoId: String }
-        struct Ok: Decodable { let ok: Bool? }
-        _ = try? await APIClient.shared.patch("/profiles/me/media/main-photo", body: MainDTO(photoId: photo.id)) as Ok
-        await load()
-    }
-
-    func publish() async {
-        isPublishing = true
-        message = nil
-        defer { isPublishing = false }
-        do {
-            struct PublishResult: Decodable { let ok: Bool? }
-            _ = try await APIClient.shared.post("/profiles/me/publish", body: PublishDTO()) as PublishResult
-            message = "Анкета опубликована."
-        } catch {
-            message = (error as? LocalizedError)?.errorDescription
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            SectionTitle(text: title)
+            content()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func detail(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(title).foregroundStyle(Theme.Color.textSecondary)
+            Spacer()
+            Text(value).foregroundStyle(Theme.Color.textPrimary).multilineTextAlignment(.trailing)
+        }
+        .font(Theme.Font.body)
     }
 }

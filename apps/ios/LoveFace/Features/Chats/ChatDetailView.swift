@@ -1,340 +1,226 @@
 import SwiftUI
 
-/// Переписка: история с курсором, отправка с clientMessageId (offline-очередь без дублей),
-/// typing/recording через WebSocket, звонки (кнопка появляется только при обоюдном согласии).
+/// Переписка: сообщения, отметка о прочтении, меню (уведомления, жалоба, блокировка),
+/// быстрые ответы в пустом чате — чтобы было просто начать разговор.
 struct ChatDetailView: View {
-    let chat: ChatListItem
-    @StateObject private var model: ChatViewModel
-    @State private var draft = ""
+    let chatID: String
+    @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @State private var showReport = false
+    @State private var showBlockConfirm = false
+    @State private var showDetails = false
+    @State private var scrollID: String?
 
-    init(chat: ChatListItem) {
-        self.chat = chat
-        _model = StateObject(wrappedValue: ChatViewModel(chatId: chat.chatId, peerProfileId: chat.peer.profileId))
-    }
+    private var chat: Chat? { LocalStore.shared.chat(id: chatID) }
 
     var body: some View {
         VStack(spacing: 0) {
-            messagesList
-            if model.peerTyping {
-                HStack {
-                    Text("печатает…").font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-                    Spacer()
+            if let chat {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: Theme.Spacing.xs) {
+                            matchHeader(chat)
+                            ForEach(chat.messages) { message in
+                                MessageBubble(message: message, avatarID: chat.person.mainPhotoID)
+                                    .id(message.id)
+                            }
+                            if chat.messages.isEmpty { starters(chat) }
+                        }
+                        .padding(Theme.Spacing.md)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: chat.messages.count) { _, _ in
+                        if let last = chat.messages.last {
+                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                        }
+                    }
+                    .onAppear {
+                        if let last = chat.messages.last { scrollID = last.id }
+                        LocalStore.shared.markRead(chatID: chatID)
+                        session.refreshCounts()
+                    }
                 }
-                .padding(.horizontal, Theme.Spacing.md)
+                composer(chat)
+            } else {
+                EmptyStateView(symbol: "bubble.left", title: "Чат не найден", message: "Возможно, переписка удалена.")
             }
-            composer
         }
         .background(Theme.Color.background.ignoresSafeArea())
-        .navigationTitle(chat.peer.displayName)
+        .navigationTitle(chat?.person.displayName ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: Theme.Spacing.sm) {
+                Menu {
                     Button {
-                        Task { await model.startCall() }
-                    } label: { Image(systemName: "phone.fill") }
-                        .disabled(!model.consents.canCall)
-                        .accessibilityLabel(model.consents.canCall ? "Позвонить" : "Звонок недоступен: нужно согласие обоих")
-                    Menu {
-                        Button {
-                            Task { await model.toggleMute() }
-                        } label: { Label(model.isMuted ? "Включить уведомления" : "Выключить уведомления", systemImage: model.isMuted ? "bell.fill" : "bell.slash.fill") }
-                        Button(role: .destructive) {
-                            model.showBlockConfirm = true
-                        } label: { Label("Заблокировать", systemImage: "hand.raised.fill") }
-                        Button(role: .destructive) {
-                            model.showReportSheet = true
-                        } label: { Label("Пожаловаться", systemImage: "flag") }
+                        LocalStore.shared.toggleMute(chatID: chatID)
+                        session.refreshCounts()
                     } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .accessibilityLabel("Действия")
+                        Label((chat?.isMuted ?? false) ? "Включить уведомления" : "Отключить уведомления",
+                              systemImage: (chat?.isMuted ?? false) ? "bell" : "bell.slash")
                     }
+                    Button { showReport = true } label: {
+                        Label("Пожаловаться", systemImage: "exclamationmark.bubble")
+                    }
+                    Button(role: .destructive) { showBlockConfirm = true } label: {
+                        Label("Заблокировать", systemImage: "hand.raised")
+                    }
+                    Button(role: .destructive) {
+                        LocalStore.shared.deleteChat(id: chatID)
+                        session.refreshCounts()
+                        dismiss()
+                    } label: {
+                        Label("Удалить чат", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
             }
         }
-        .task {
-            await model.load()
-            model.subscribeRealtime()
+        .confirmationDialog("Что не так с человеком?", isPresented: $showReport, titleVisibility: .visible) {
+            ForEach(ReportReason.allCases) { reason in
+                Button(reason.title) {
+                    if let person = chat?.person {
+                        LocalStore.shared.report(person: person, reason: reason.rawValue)
+                        session.refreshCounts()
+                        dismiss()
+                    }
+                }
+            }
+            Button("Отмена", role: .cancel) {}
         }
-        .onDisappear { model.unsubscribeRealtime() }
-        .alert("Звонок", isPresented: $model.showCallAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.callAlertText)
-        }
-        .confirmationDialog("Заблокировать пользователя?", isPresented: $model.showBlockConfirm, titleVisibility: .visible) {
+        .alert("Заблокировать \(chat?.person.displayName ?? "")?", isPresented: $showBlockConfirm) {
             Button("Заблокировать", role: .destructive) {
-                Task { await model.blockPeer() }
+                if let person = chat?.person {
+                    LocalStore.shared.block(person: person)
+                    session.refreshCounts()
+                    dismiss()
+                }
             }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Вы больше не увидите друг друга в ленте, переписка станет недоступна обеим сторонам.")
-        }
-        .sheet(isPresented: $model.showReportSheet) {
-            ReportSheet(targetProfileId: chat.peer.profileId, peerName: chat.peer.displayName) { outcome in
-                model.showReportSheet = false
-                model.callAlertText = outcome
-                model.showCallAlert = true
-            }
-        }
-        .sheet(item: $model.activeCall) { call in
-            CallView(call: call)
+            Text("Человек исчезнет из ленты и симпатий, переписка закроется.")
         }
     }
 
-    private var messagesList: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: Theme.Spacing.sm) {
-                    if model.hasMore {
-                        Button("Загрузить раньше") { Task { await model.loadOlder() } }
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Color.textSecondary)
-                    }
-                    ForEach(model.messages) { msg in
-                        MessageBubble(message: msg, isMine: msg.senderProfileId == model.myProfileId)
-                            .id(msg.id)
-                    }
-                }
-                .padding(Theme.Spacing.md)
-            }
-            .onChange(of: model.messages.count) { _, _ in
-                if let last = model.messages.last {
-                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                }
-            }
+    // MARK: Шапка и быстрые ответы
+
+    private func matchHeader(_ chat: Chat) -> some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            AvatarView(photoID: chat.person.mainPhotoID, name: chat.person.displayName, size: 84)
+            Text("Вы совпали — самое время поздороваться.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+                .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Spacing.lg)
     }
 
-    private var composer: some View {
+    private func starters(_ chat: Chat) -> some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            ForEach(startersFor(chat), id: \.self) { text in
+                Button {
+                    send(text)
+                } label: {
+                    HStack {
+                        Text(text).font(Theme.Font.body)
+                        Spacer()
+                        Image(systemName: "arrow.up.circle.fill")
+                            .foregroundStyle(Theme.Color.accent)
+                    }
+                    .padding(Theme.Spacing.md)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surface))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.top, Theme.Spacing.sm)
+    }
+
+    private func startersFor(_ chat: Chat) -> [String] {
+        let name = chat.person.displayName
+        var lines = ["Привет, \(name)! Как проходит день?"]
+        if let interest = chat.person.interests.first {
+            lines.append("Вижу, тебе нравится «\(interest.title)» — расскажи, что любишь больше всего?")
+        }
+        if !chat.person.city.isEmpty {
+            lines.append("Ты из \(chat.person.city)? Я тоже рядом — давай познакомимся.")
+        }
+        return lines
+    }
+
+    // MARK: Ввод
+
+    private func composer(_ chat: Chat) -> some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
             TextField("Сообщение", text: $draft, axis: .vertical)
                 .lineLimit(1...5)
                 .font(Theme.Font.body)
                 .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.sm)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.lg).fill(Theme.Color.surfaceElevated))
-                .onChange(of: draft) { _, _ in model.notifyTyping() }
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.xl).fill(Theme.Color.surfaceElevated))
             Button {
-                let text = draft
-                draft = ""
-                Task { await model.send(text: text) }
+                send(draft)
             } label: {
                 Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(draft.isEmpty ? Theme.Color.textSecondary : Theme.Color.accent)
+                    .font(.system(size: 34))
+                    .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                     ? Theme.Color.textSecondary : Theme.Color.accent)
             }
             .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel("Отправить")
         }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, Theme.Spacing.xs)
-        .background(Theme.Color.surface)
+        .background(Theme.Color.background)
+    }
+
+    private func send(_ text: String) {
+        LocalStore.shared.send(text, in: chatID)
+        draft = ""
+        session.refreshCounts()
     }
 }
 
+/// Пузырь сообщения: мои справа с градиентом, чужие слева с аватаром.
 struct MessageBubble: View {
-    let message: MessageItem
-    let isMine: Bool
+    let message: ChatMessage
+    let avatarID: String?
+
+    private var isMine: Bool { message.senderID == "me" }
 
     var body: some View {
-        HStack {
-            if isMine { Spacer(minLength: 48) }
-            VStack(alignment: isMine ? .trailing : .leading, spacing: 2) {
-                content
+        HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
+            if isMine { Spacer(minLength: 60) }
+
+            if !isMine {
+                AvatarView(photoID: avatarID, name: "?", size: 28)
+            }
+
+            VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
+                Text(message.text)
+                    .font(Theme.Font.body)
+                    .foregroundStyle(isMine ? .white : Theme.Color.textPrimary)
                     .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.vertical, Theme.Spacing.xs)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(isMine ? Theme.Color.accent.opacity(0.9) : Theme.Color.surfaceElevated))
-                HStack(spacing: 4) {
-                    if message.editedAt != nil { Text("изменено").font(.system(size: 10)).foregroundStyle(Theme.Color.textSecondary) }
-                    Text(Self.time(message.createdAt)).font(.system(size: 10)).foregroundStyle(Theme.Color.textSecondary)
-                }
+                    .padding(.vertical, 10)
+                    .background(
+                        Group {
+                            if isMine {
+                                Theme.Color.accentGradient
+                            } else {
+                                Theme.Color.surfaceElevated
+                            }
+                        }
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                Text(message.createdAt.formatted(date: .omitted, time: .shortened))
+                    .font(Theme.Font.caption2)
+                    .foregroundStyle(Theme.Color.textSecondary)
+                    .padding(.horizontal, 4)
             }
-            if !isMine { Spacer(minLength: 48) }
+
+            if !isMine { Spacer(minLength: 60) }
         }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch message.type {
-        case "VOICE":
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "play.circle.fill")
-                Text("Голосовое \(message.attachments?.first?.durationSec.map { "· \($0) с" } ?? "")")
-            }
-            .font(Theme.Font.body).foregroundStyle(Theme.Color.textPrimary)
-        case "VIDEO_CIRCLE":
-            Label("Видеокружок", systemImage: "circle.dashed").font(Theme.Font.body).foregroundStyle(Theme.Color.textPrimary)
-        case "PHOTO":
-            Label("Фото", systemImage: "photo").font(Theme.Font.body).foregroundStyle(Theme.Color.textPrimary)
-        case "VIDEO":
-            Label("Видео", systemImage: "video").font(Theme.Font.body).foregroundStyle(Theme.Color.textPrimary)
-        case "SYSTEM":
-            Text(message.text ?? "").font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-        default:
-            Text(message.text ?? "").font(Theme.Font.body).foregroundStyle(isMine ? .white : Theme.Color.textPrimary)
-        }
-    }
-
-    private static func time(_ iso: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: iso) else { return "" }
-        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: date)
-    }
-}
-
-@MainActor
-final class ChatViewModel: ObservableObject {
-    private let chatId: String
-    private let peerProfileId: String
-    @Published private(set) var messages: [MessageItem] = []
-    @Published private(set) var myProfileId: String = ""
-    @Published private(set) var consents = CallConsents(myStatus: "UNKNOWN", peerStatus: "UNKNOWN", canCall: false, livekitConfigured: false)
-    @Published private(set) var isMuted = false
-    @Published private(set) var peerTyping = false
-    @Published var showCallAlert = false
-    @Published var callAlertText = ""
-    @Published var activeCall: StartCallResult?
-    @Published var showBlockConfirm = false
-    @Published var showReportSheet = false
-
-    private var nextCursor: String?
-    private var subscriptionIds: [UUID] = []
-    private var typingResetTask: Task<Void, Never>?
-    private var lastTypingSent = Date.distantPast
-
-    var hasMore: Bool { nextCursor != nil }
-
-    init(chatId: String, peerProfileId: String) {
-        self.chatId = chatId
-        self.peerProfileId = peerProfileId
-    }
-
-    func load() async {
-        if let me = try? await APIClient.shared.get("/profiles/me") as MyProfile {
-            myProfileId = me.profile.id
-        }
-        await loadHistory()
-        consents = (try? await APIClient.shared.get("/chats/\(chatId)/call-consents")) ?? consents
-    }
-
-    private func loadHistory() async {
-        do {
-            let page: MessagePage = try await APIClient.shared.get("/chats/\(chatId)/messages", query: ["limit": "30"])
-            messages = page.items.sorted { $0.createdAt < $1.createdAt }
-            nextCursor = page.nextCursor
-        } catch {
-            callAlertText = (error as? LocalizedError)?.errorDescription ?? "Не удалось загрузить сообщения"
-        }
-    }
-
-    func loadOlder() async {
-        guard let cursor = nextCursor else { return }
-        do {
-            let page: MessagePage = try await APIClient.shared.get("/chats/\(chatId)/messages", query: ["limit": "30", "cursor": cursor])
-            messages = (page.items + messages).sorted { $0.createdAt < $1.createdAt }
-            nextCursor = page.nextCursor
-        } catch {
-            callAlertText = (error as? LocalizedError)?.errorDescription ?? "Ошибка"
-            showCallAlert = true
-        }
-    }
-
-    /// Отправка: clientMessageId генерируется один раз на попытку — повтор после обрыва не создаёт дубль.
-    func send(text: String) async {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        // Оптимистичная вставка
-        let optimistic = MessageItem(id: "tmp-\(UUID().uuidString)", chatId: chatId, senderProfileId: myProfileId, type: "TEXT", text: trimmed, createdAt: ISO8601DateFormatter().string(from: Date()), editedAt: nil, clientMessageId: UUID().uuidString, attachments: nil)
-        messages.append(optimistic)
-        do {
-            let result: SendMessageResult = try await APIClient.shared.post("/chats/\(chatId)/messages", body: SendMessageDTO(type: "TEXT", text: trimmed, clientMessageId: optimistic.clientMessageId ?? UUID().uuidString))
-            if let index = messages.firstIndex(where: { $0.id == optimistic.id }) {
-                messages[index] = result.message
-            }
-        } catch {
-            // Не удаляем: остаётся с пометкой для повтора
-            callAlertText = (error as? LocalizedError)?.errorDescription ?? "Сообщение не отправлено"
-            showCallAlert = true
-        }
-    }
-
-    func notifyTyping() {
-        let now = Date()
-        guard now.timeIntervalSince(lastTypingSent) > 1.5 else { return }
-        lastTypingSent = now
-        RealtimeClient.shared.send("chat.typing", payload: ["chatId": chatId])
-    }
-
-    /// Блокировка собеседника (App Store: механизм блокировки обязателен для UGC).
-    func blockPeer() async {
-        struct BlockBody: Encodable { let profileId: String }
-        struct Ok: Decodable { let blocked: Bool }
-        guard !myProfileId.isEmpty, !peerProfileId.isEmpty else { return }
-        do {
-            let result: Ok = try await APIClient.shared.post("/blocks", body: BlockBody(profileId: peerProfileId))
-            callAlertText = result.blocked ? "Пользователь заблокирован. Переписка закрыта." : "Не удалось заблокировать."
-            showCallAlert = true
-        } catch {
-            callAlertText = "Не удалось заблокировать. Попробуйте позже."
-            showCallAlert = true
-        }
-    }
-
-    func toggleMute() async {
-        struct MuteDTO: Encodable { let muted: Bool }
-        struct Ok: Decodable { let ok: Bool? }
-        let target = !isMuted
-        _ = try? await APIClient.shared.patch("/chats/\(chatId)/mute", body: MuteDTO(muted: target)) as Ok
-        isMuted = target
-    }
-
-    func startCall() async {
-        do {
-            let result: StartCallResult = try await APIClient.shared.post("/chats/\(chatId)/calls", body: StartCallDTO(type: "AUDIO"))
-            activeCall = result
-        } catch {
-            callAlertText = (error as? LocalizedError)?.errorDescription ?? "Не удалось начать звонок"
-            showCallAlert = true
-        }
-    }
-
-    /// Подписки на события чата + resync после переподключения.
-    func subscribeRealtime() {
-        guard subscriptionIds.isEmpty else { return }
-        subscriptionIds.append(RealtimeClient.shared.on("message.created") { [weak self] env in
-            guard let self, let chatId = env.payload["chatId"] as? String, chatId == self.chatId else { return }
-            Task { @MainActor in await self.loadNewest() }
-        })
-        subscriptionIds.append(RealtimeClient.shared.on("chat.typing") { [weak self] env in
-            guard let self, (env.payload["chatId"] as? String) == self.chatId else { return }
-            Task { @MainActor in
-                self.peerTyping = true
-                self.typingResetTask?.cancel()
-                self.typingResetTask = Task {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    if !Task.isCancelled { self.peerTyping = false }
-                }
-            }
-        })
-        subscriptionIds.append(RealtimeClient.shared.on("call.incoming") { [weak self] env in
-            guard let self, (env.payload["chatId"] as? String) == self.chatId else { return }
-            Task { @MainActor in
-                self.callAlertText = "Входящий звонок"
-                self.showCallAlert = true
-            }
-        })
-    }
-
-    private func loadNewest() async {
-        do {
-            let page: MessagePage = try await APIClient.shared.get("/chats/\(chatId)/messages", query: ["limit": "30"])
-            let existing = Set(messages.map(\.id))
-            let fresh = page.items.filter { !existing.contains($0.id) }
-            messages.append(contentsOf: fresh.sorted { $0.createdAt < $1.createdAt })
-        } catch { /* при ошибке resync повторится на следующем событии */ }
-    }
-
-    func unsubscribeRealtime() {
-        subscriptionIds.removeAll()
     }
 }

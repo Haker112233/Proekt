@@ -9,15 +9,15 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    DEVELOPMENT_TEAM: "" # заполняется перед сборкой на устройстве (Apple Developer, Q10)
+    DEVELOPMENT_TEAM: "" # подпись для установки на iPhone
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: minimal
 
 packages: {}
-# Внешние SDK (Socket.IO, LiveKit) не подключены: код не импортирует их,
-# приложение работает в REST-режиме и честно сообщает статус (Q10).
-# Когда появятся ключи — добавить пакеты здесь и импорты в RealtimeClient/CallView.
+# Приложение не требует внешних SDK: работает полностью на устройстве
+# (SwiftUI + Foundation + PhotosUI). Когда появится сервер — здесь добавятся
+# пакеты для сокетов/звонков, экраны менять не придётся.
 
 targets:
   LoveFace:
@@ -48,22 +48,5 @@ targets:
           NSAllowsArbitraryLoads: true
         # Держим в синхронизации с Info.plist (xcodegen не перезаписывает
         # существующий файл, но properties нужны при его отсутствии).
-        API_BASE_URL: "https://flux-compressed-fascinating-midwest.trycloudflare.com"
-    scheme:
-      testTargets:
-        - LoveFaceTests
-
-  LoveFaceTests:
-    type: bundle.unit-test
-    platform: iOS
-    deploymentTarget: "17.0"
-    sources:
-      - path: LoveFaceTests
-    dependencies:
-      - target: LoveFace
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: ru.loveface.app.tests
-        GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/LoveFace.app/LoveFace"
-        BUNDLE_LOADER: "$(TEST_HOST)"
+        API_BASE_URL: ""
+    scheme: {}

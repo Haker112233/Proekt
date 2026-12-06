@@ -1,287 +1,230 @@
 import Foundation
 
-// MARK: - Auth
+// MARK: - Пользователь
 
-struct AuthUser: Codable, Identifiable {
-    let id: String
-    let status: String
-    let email: String?
-    let phoneVerified: Bool
-    let birthDate: String?
-}
+/// Пол пользователя и «кого ищу».
+enum Gender: String, Codable, CaseIterable, Identifiable {
+    case male, female, other
+    var id: String { rawValue }
 
-struct AuthMe: Decodable {
-    let userId: String?
-}
-
-
-struct RegisterResult: Decodable {
-    struct User: Decodable {
-        let id: String
-        let status: String
-    }
-    let user: User
-    let tokens: TokenPair
-    let nextStep: String?
-}
-
-struct LoginResult: Decodable {
-    let user: User
-    let tokens: TokenPair
-    struct User: Decodable {
-        let id: String
-        let status: String
-        let email: String?
-        let phoneVerified: Bool
+    var title: String {
+        switch self {
+        case .male: return "Мужчина"
+        case .female: return "Женщина"
+        case .other: return "Другое"
+        }
     }
 }
 
-struct PhoneCodeResult: Decodable {
-    let phoneE164: String
-    let expiresInSec: Int
-    let devCode: String?
-}
+/// Кого показывать в ленте.
+enum GenderPreference: String, Codable, CaseIterable, Identifiable {
+    case male, female, any
+    var id: String { rawValue }
 
-// MARK: - Профиль
-
-struct MyProfile: Decodable {
-    let profile: ProfileDetail
-    let interestCodes: [String]?
-    let goals: [String]?
-}
-
-struct ProfileDetail: Decodable, Identifiable {
-    let id: String
-    let displayName: String
-    let gender: String?
-    let cityName: String?
-    let bio: String?
-    let completeness: Int?
-    let isPaused: Bool?
-    let isVerified: Bool?
-    let mainPhotoId: String?
-    let photos: [PhotoRef]?
-    let interests: [String]?
-    let goals: [String]?
-}
-
-struct PhotoRef: Decodable, Identifiable {
-    let id: String
-    let sortOrder: Int?
-    let moderationStatus: String?
-    let isMain: Bool?
-}
-
-/// Пустой ответ API ({success:true} без data). Internal, т.к. используется в APIClient и экранах.
-struct _NoData: Decodable { init() {} }
-struct OkResult: Decodable { let ok: Bool? }
-
-// MARK: - Лента
-
-struct FeedPage: Decodable {
-    let items: [FeedCard]
-    let nextCursor: String?
-    let radiusKm: Int?
-    let radiusExpanded: Bool?
-    let notice: String?
-    let skippedCount: Int?
-}
-
-struct FeedCard: Decodable, Identifiable {
-    var id: String { profileId }
-    let profileId: String
-    let displayName: String
-    let age: Int?
-    let gender: String?
-    let cityName: String?
-    let bio: String?
-    let heightCm: Int?
-    let education: String?
-    let work: String?
-    let maritalStatus: String?
-    let zodiac: String?
-    let isVerified: Bool?
-    let distanceKm: Int?
-    let isOnline: Bool?
-    let mainPhotoId: String?
-    let photoIds: [String]?
-    let interests: [String]?
-    let goals: [String]?
-}
-
-// MARK: - Лайки
-
-struct LikeResult: Decodable {
-    let likeId: String
-    let status: String
-    let matched: Bool?
-    let matchId: String?
-    let chatId: String?
-}
-
-struct LikeItem: Decodable, Identifiable {
-    let likeId: String
-    var id: String { likeId }
-    let profileId: String?
-    let displayName: String?
-    let age: Int?
-    let mainPhotoId: String?
-    let isVerified: Bool?
-    let createdAt: String?
-}
-
-struct LikeCounters: Decodable {
-    let incoming: Int
-    let outgoing: Int
-    let mutual: Int
-    let unreadIncoming: Int?
-}
-
-// MARK: - Чаты и сообщения
-
-struct ChatListItem: Decodable, Identifiable {
-    var id: String { chatId }
-    let chatId: String
-    let kind: String
-    let peer: Peer
-    let lastMessage: LastMessage?
-    let unreadCount: Int
-    let isPinned: Bool
-    let isMuted: Bool
-    let lastMessageAt: String?
-
-    struct Peer: Decodable {
-        let profileId: String
-        let displayName: String
-        let mainPhotoId: String?
-        let isVerified: Bool
-        let isOnline: Bool
-        let lastActiveAt: String?
+    var title: String {
+        switch self {
+        case .male: return "Мужчин"
+        case .female: return "Женщин"
+        case .any: return "Всех"
+        }
     }
 
-    struct LastMessage: Decodable {
-        let id: String
-        let senderProfileId: String
-        let type: String
-        let preview: String
-        let createdAt: String
-        let deleted: Bool
+    func matches(_ gender: Gender) -> Bool {
+        switch self {
+        case .male: return gender == .male
+        case .female: return gender == .female
+        case .any: return true
+        }
     }
 }
 
-struct MessageItem: Decodable, Identifiable {
-    let id: String
-    let chatId: String?
-    let senderProfileId: String
-    let type: String
-    let text: String?
-    let createdAt: String
-    let editedAt: String?
-    let clientMessageId: String?
-    let attachments: [Attachment]?
-
-    var isSystem: Bool { type == "SYSTEM" }
-
-    struct Attachment: Decodable, Identifiable {
-        let id: String
-        let kind: String
-        let durationSec: Int?
-        let viewOnce: Bool?
-        let opened: Bool?
+enum RelationshipGoal: String, Codable, CaseIterable, Identifiable {
+    case serious, dating, friendship, chat
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .serious: return "Серьёзные отношения"
+        case .dating: return "Свидания"
+        case .friendship: return "Дружба"
+        case .chat: return "Общение"
+        }
     }
 }
 
-struct MessagePage: Decodable {
-    let items: [MessageItem]
-    let nextCursor: String?
+/// Интересы — фиксированный каталог (как в приложениях знакомств).
+enum Interest: String, Codable, CaseIterable, Identifiable {
+    case cinema, music, books, sport, travel, cooking, art, tech, games, nature, animals, photo, dancing, yoga, cars, languages
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .cinema: return "Кино и сериалы"
+        case .music: return "Музыка"
+        case .books: return "Книги"
+        case .sport: return "Спорт"
+        case .travel: return "Путешествия"
+        case .cooking: return "Кулинария"
+        case .art: return "Искусство"
+        case .tech: return "Технологии"
+        case .games: return "Игры"
+        case .nature: return "Природа"
+        case .animals: return "Животные"
+        case .photo: return "Фото"
+        case .dancing: return "Танцы"
+        case .yoga: return "Йога"
+        case .cars: return "Авто"
+        case .languages: return "Языки"
+        }
+    }
+
+    var symbol: String { "sparkles" }
 }
 
-struct SendMessageResult: Decodable {
-    let message: MessageItem
-    let duplicate: Bool?
+/// Мой профиль. Хранится локально, целиком под контролем пользователя.
+struct UserProfile: Codable, Identifiable, Equatable {
+    var id: String
+    var phone: String
+    var displayName: String
+    var birthDate: Date
+    var gender: Gender
+    var seek: GenderPreference
+    var city: String
+    var bio: String
+    var job: String
+    var education: String
+    var height: Int?
+    var goals: [RelationshipGoal]
+    var interests: [Interest]
+    /// Идентификаторы фото во внутреннем хранилище (первый — главный).
+    var photoIDs: [String]
+    var isHidden: Bool
+    var createdAt: Date
+
+    var age: Int {
+        Calendar.current.dateComponents([.year], from: birthDate, to: Date()).year ?? 18
+    }
+
+    var isCompleteForFeed: Bool {
+        !displayName.isEmpty && !city.isEmpty && !photoIDs.isEmpty && !bio.isEmpty
+    }
+
+    static func empty(phone: String) -> UserProfile {
+        UserProfile(
+            id: UUID().uuidString,
+            phone: phone,
+            displayName: "",
+            birthDate: Calendar.current.date(byAdding: .year, value: -25, to: Date()) ?? Date(),
+            gender: .male,
+            seek: .any,
+            city: "",
+            bio: "",
+            job: "",
+            education: "",
+            height: nil,
+            goals: [],
+            interests: [],
+            photoIDs: [],
+            isHidden: false,
+            createdAt: Date()
+        )
+    }
 }
 
-struct CallConsents: Decodable {
-    let myStatus: String
-    let peerStatus: String
-    let canCall: Bool
-    let livekitConfigured: Bool
+// MARK: - Анкета в ленте / лайки / мэтчи
+
+/// Чужой профиль — то, что видно другим. Приватность: ни телефона, ни точного места.
+struct Person: Codable, Identifiable, Equatable {
+    var id: String
+    var displayName: String
+    var age: Int
+    var gender: Gender
+    var city: String
+    var distanceKm: Int?
+    var bio: String
+    var job: String
+    var education: String
+    var height: Int?
+    var goals: [RelationshipGoal]
+    var interests: [Interest]
+    var photoIDs: [String]
+    var isVerified: Bool
+    var lastActive: Date
+
+    var mainPhotoID: String? { photoIDs.first }
+    var isOnline: Bool { Date().timeIntervalSince(lastActive) < 300 }
 }
 
-struct StartCallResult: Decodable, Identifiable {
-    var id: String { callId }
-    let callId: String
-    let status: String
-    let roomName: String?
-    let token: String?
-    let serverUrl: String?
+enum LikeDecision: String, Codable {
+    case like, skip, superLike
 }
 
-struct NotificationItem: Decodable, Identifiable {
-    let id: String
-    let type: String
-    let payload: [String: String]?
-    let isRead: Bool
-    let createdAt: String
+/// Входящий лайк.
+struct IncomingLike: Codable, Identifiable, Equatable {
+    var id: String
+    var person: Person
+    var createdAt: Date
+    var isSuperLike: Bool
 }
 
-struct NotificationPage: Decodable {
-    let items: [NotificationItem]
-    let nextCursor: String?
+/// Взаимная симпатия (мэтч).
+struct Match: Codable, Identifiable, Equatable {
+    var id: String
+    var person: Person
+    var createdAt: Date
+    var hasChat: Bool
+    var chatID: String
 }
 
-struct UnreadCounts: Decodable {
-    let total: Int
-    let byType: [String: Int]?
+// MARK: - Переписка
+
+struct ChatMessage: Codable, Identifiable, Equatable {
+    var id: String
+    var chatID: String
+    var senderID: String
+    var text: String
+    var createdAt: Date
+    var isRead: Bool
+    var isMine: Bool { false } // пересчитывается при выдаче
 }
 
-// MARK: - DTO запросов
+struct Chat: Codable, Identifiable, Equatable {
+    var id: String
+    var person: Person
+    var messages: [ChatMessage]
+    var unreadCount: Int
+    var isMuted: Bool
+    var createdAt: Date
 
-struct RegisterDTO: Encodable {
-    let email: String
-    let password: String
-    let phone: String
-    let phoneCode: String
-    let birthDate: String
+    var lastMessage: ChatMessage? { messages.last }
+    var lastActivity: Date { messages.last?.createdAt ?? createdAt }
 }
 
-struct PhoneRequestDTO: Encodable {
-    let phone: String
-    let purpose: String
-}
+// MARK: - Справочники
 
-struct LoginDTO: Encodable {
-    let email: String
-    let password: String
-}
+enum Cities {
+    /// Крупные города России и СНГ — выбор + ручной ввод.
+    static let russia: [String] = [
+        "Москва", "Санкт-Петербург", "Новосибирск", "Екатеринбург", "Казань",
+        "Нижний Новгород", "Челябинск", "Самара", "Омск", "Ростов-на-Дону",
+        "Уфа", "Красноярск", "Воронеж", "Пермь", "Волгоград", "Краснодар",
+        "Саратов", "Тюмень", "Тольятти", "Ижевск", "Барнаул", "Ульяновск",
+        "Иркутск", "Хабаровск", "Ярославль", "Владивосток", "Махачкала",
+        "Томск", "Оренбург", "Кемерово", "Новокузнецк", "Рязань", "Астрахань",
+        "Пенза", "Липецк", "Киров", "Чебоксары", "Тула", "Калининград", "Брянск",
+        "Курск", "Иваново", "Магнитогорск", "Тверь", "Ставрополь", "Белгород",
+        "Сочи", "Архангельск", "Владимир", "Смоленск", "Курган", "Орёл",
+        "Череповец", "Вологда", "Мурманск", "Якутск", "Тамбов", "Грозный",
+        "Стерлитамак", "Кострома", "Петрозаводск", "Нижний Тагил", "Йошкар-Ола",
+        "Новороссийск", "Химки", "Подольск", "Королёв", "Мытищи", "Люберцы",
+        "Красногорск", "Балашиха", "Одинцово", "Домодедово"
+    ]
 
-struct ProfileUpdateDTO: Encodable {
-    let displayName: String?
-    let gender: String?
-    let cityName: String?
-    let bio: String?
-}
+    static let cis: [String] = [
+        "Минск", "Гомель", "Брест", "Витебск", "Гродно", "Могилёв",
+        "Алматы", "Астана", "Шымкент", "Караганда", "Актобе",
+        "Ташкент", "Самарканд", "Бухара",
+        "Бишкек", "Ош", "Душанбе", "Ереван", "Баку", "Тбилиси", "Кишинёв"
+    ]
 
-struct PublishDTO: Encodable {
-    let termsAccepted = true
-    let privacyPolicyAccepted = true
-    let pdConsentAccepted = true
-}
-
-struct LikeDTO: Encodable {
-    let targetProfileId: String
-}
-
-struct SendMessageDTO: Encodable {
-    let type: String
-    let text: String
-    let clientMessageId: String
-}
-
-struct ConsentDTO: Encodable {
-    let granted: Bool
-}
-
-struct StartCallDTO: Encodable {
-    let type: String
+    static var all: [String] { russia + cis }
 }

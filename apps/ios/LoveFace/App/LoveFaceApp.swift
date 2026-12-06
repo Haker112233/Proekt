@@ -2,55 +2,60 @@ import SwiftUI
 
 @main
 struct LoveFaceApp: App {
-    @StateObject private var session = SessionStore()
-    @StateObject private var realtime = RealtimeClient.shared
+    @State private var session = Session()
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(session)
-                .environmentObject(realtime)
+                .environment(session)
                 .preferredColorScheme(.dark)
                 .tint(Theme.Color.accent)
         }
     }
 }
 
-/// Корневой маршрут: онбординг (нет профиля) → вкладки.
+/// Маршрут: проверка номера → онбординг (анкета) → основное приложение.
 struct RootView: View {
-    @EnvironmentObject var session: SessionStore
+    @Environment(Session.self) private var session
 
     var body: some View {
         ZStack {
             Theme.Color.background.ignoresSafeArea()
-            switch session.stage {
-            case .loading:
+            if session.isRestoring {
                 ProgressView().tint(Theme.Color.accent)
-            case .unauthenticated:
-                OnboardingFlowView()
-            case .authenticated:
+            } else if session.isAuthorized, session.profile == nil || session.forceOnboarding {
+                OnboardingFlowView(profile: session.profile ?? .empty(phone: SecureStore.get(SecureStore.verifiedPhone) ?? ""))
+                    .transition(.opacity)
+            } else if session.isAuthorized {
                 MainTabView()
+                    .transition(.opacity)
+            } else {
+                PhoneAuthView()
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: session.isAuthorized)
         .task { await session.restore() }
     }
 }
 
-/// Пять разделов ТЗ: знакомства, лайки, чаты, профиль, настройки.
+/// Пять разделов: знакомства, лайки, чаты, профиль, настройки.
 struct MainTabView: View {
-    @EnvironmentObject var session: SessionStore
-    @State private var selection: Int = 0
+    @Environment(Session.self) private var session
 
     var body: some View {
-        TabView(selection: $selection) {
+        @Bindable var session = session
+        TabView(selection: $session.selectedTab) {
             DiscoveryView()
                 .tabItem { Label("Знакомства", systemImage: "flame.fill") }
                 .tag(0)
             LikesView()
-                .tabItem { Label("Лайки", systemImage: "heart.fill") }
+                .tabItem { Label("Симпатии", systemImage: "heart.fill") }
+                .badge(session.incomingLikeCount)
                 .tag(1)
             ChatsListView()
                 .tabItem { Label("Чаты", systemImage: "bubble.left.and.bubble.right.fill") }
+                .badge(session.unreadCount)
                 .tag(2)
             ProfileView()
                 .tabItem { Label("Профиль", systemImage: "person.crop.circle.fill") }
@@ -60,6 +65,5 @@ struct MainTabView: View {
                 .tag(4)
         }
         .tint(Theme.Color.accent)
-        .background(Theme.Color.background)
     }
 }

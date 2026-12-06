@@ -1,185 +1,205 @@
 import SwiftUI
 
-/// Настройки: уведомления (типы, DND, mute по человеку — через чат), безопасность/выход,
-/// правила, политика, о приложении. Статус realtime показывается честно.
+/// Настройки: аккаунт, приватность, уведомления, документы, удаление аккаунта.
+/// Скрытый вход в админ-панель — долгое нажатие на «О приложении».
 struct SettingsView: View {
-    @EnvironmentObject var session: SessionStore
-    @EnvironmentObject var realtime: RealtimeClient
-    @StateObject private var model = SettingsViewModel()
+    @Environment(Session.self) private var session
+
+    @State private var showRules = false
+    @State private var showDeleteConfirm = false
+    @State private var showLogoutConfirm = false
+    @State private var showAdmin = false
+    @State private var adminTapCount = 0
+    @State private var notificationsOn = true
+    @State private var showOnMap = true
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Уведомления") {
-                    Toggle("Новые лайки", isOn: $model.newLike)
-                    Toggle("Взаимные симпатии", isOn: $model.match)
-                    Toggle("Сообщения", isOn: $model.newMessage)
-                    Toggle(isOn: $model.dnd) {
-                        VStack(alignment: .leading) {
-                            Text("Не беспокоить")
-                            Text("События безопасности приходят всегда").font(.caption).foregroundStyle(Theme.Color.textSecondary)
-                        }
-                    }
-                    if model.dnd {
-                        HStack {
-                            Text("С")
-                            Spacer()
-                            TextField("22:00", text: $model.dndStart).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing)
-                            Text("до")
-                            TextField("08:00", text: $model.dndEnd).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing)
-                        }
-                    }
-                    Button("Сохранить настройки") { Task { await model.saveNotifications() } }
-                        .foregroundStyle(Theme.Color.accent)
-                }
-                .listRowBackground(Theme.Color.surface)
-
-                Section("Соединение") {
-                    HStack {
-                        Text("Realtime")
-                        Spacer()
-                        Text(stateText).foregroundStyle(stateColor)
-                    }
-                    if case .failed(let reason) = realtime.state {
-                        Text(reason).font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-                    }
-                }
-                .listRowBackground(Theme.Color.surface)
-
-                Section("Приватность") {
-                    NavigationLink("Приватность и мои данные") { PrivacySettingsView() }
-                }
-                .listRowBackground(Theme.Color.surface)
-
-                Section("Документы") {
-                    NavigationLink("Правила") { LegalTextView(title: "Правила", text: LegalTexts.rules) }
-                    NavigationLink("Политика конфиденциальности") { LegalTextView(title: "Политика", text: LegalTexts.privacy) }
-                    NavigationLink("О приложении") { AboutView() }
-                }
-                .listRowBackground(Theme.Color.surface)
-
-                Section("Аккаунт") {
-                    Button(role: .destructive) { session.logout() } label: { Text("Выйти") }
-                    NavigationLink {
-                        AccountDeletionView().environmentObject(session)
-                    } label: {
-                        Text("Удалить аккаунт").foregroundStyle(Theme.Color.danger)
-                    }
-                }
-                .listRowBackground(Theme.Color.surface)
+                accountSection
+                privacySection
+                notificationsSection
+                documentsSection
+                dangerSection
+                versionFooter
             }
             .scrollContentBackground(.hidden)
             .background(Theme.Color.background.ignoresSafeArea())
+            .listRowBackground(Theme.Color.surface)
             .navigationTitle("Настройки")
-            .task { await model.load() }
+            .sheet(isPresented: $showRules) { RulesSheet() }
+            .sheet(isPresented: $showAdmin) { AdminPanelView() }
+            .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+                Button("Выйти", role: .destructive) { session.logout() }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Чтобы войти снова, понадобится код из SMS.")
+            }
+            .alert("Удалить аккаунт?", isPresented: $showDeleteConfirm) {
+                Button("Удалить навсегда", role: .destructive) { session.deleteAccount() }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Анкета, фотографии, симпатии и переписка будут удалены без возможности восстановления. Это действие необратимо.")
+            }
         }
     }
 
-    private var stateText: String {
-        switch realtime.state {
-        case .connected: return "онлайн"
-        case .connecting: return "подключение…"
-        case .disconnected: return "офлайн"
-        case .failed: return "не подключён"
+    // MARK: Секции
+
+    private var accountSection: some View {
+        Section("Аккаунт") {
+            HStack(spacing: Theme.Spacing.sm) {
+                AvatarView(photoID: session.profile?.photoIDs.first,
+                           name: session.profile?.displayName ?? "?", size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.profile?.displayName ?? "Профиль не заполнен")
+                        .font(Theme.Font.bodyStrong)
+                    Text(phoneMasked)
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundStyle(Theme.Color.success)
+            }
+            .padding(.vertical, 4)
+
+            NavigationLink {
+                ProfileView()
+            } label: {
+                Label("Редактировать анкету", systemImage: "person.crop.circle")
+            }
+
+            Button {
+                showLogoutConfirm = true
+            } label: {
+                Label("Выйти", systemImage: "rectangle.portrait.and.arrow.right")
+            }
         }
     }
 
-    private var stateColor: Color {
-        switch realtime.state {
-        case .connected: return Theme.Color.success
-        case .connecting, .disconnected: return Theme.Color.warning
-        case .failed: return Theme.Color.textSecondary
+    private var privacySection: some View {
+        Section("Приватность") {
+            Toggle(isOn: $showOnMap) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Показывать город")
+                    Text("Другие видят город и примерное расстояние")
+                        .font(Theme.Font.caption2)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                }
+            }
+            Toggle(isOn: Binding(
+                get: { session.profile?.isHidden ?? false },
+                set: { value in session.updateProfile { $0.isHidden = value } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Скрыть анкету")
+                    Text("Вас не будут показывать в ленте")
+                        .font(Theme.Font.caption2)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                }
+            }
+            NavigationLink {
+                BlockedListView()
+            } label: {
+                Label("Заблокированные", systemImage: "hand.raised")
+            }
         }
+    }
+
+    private var notificationsSection: some View {
+        Section("Уведомления") {
+            Toggle(isOn: $notificationsOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Новые симпатии и сообщения")
+                    Text("Push-уведомления включатся после подключения сервера")
+                        .font(Theme.Font.caption2)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                }
+            }
+        }
+    }
+
+    private var documentsSection: some View {
+        Section("Документы") {
+            Button { showRules = true } label: {
+                Label("Правила и конфиденциальность", systemImage: "doc.text")
+            }
+            Button { showRules = true } label: {
+                Label("Лицензия App Store", systemImage: "app.badge")
+            }
+            Button {
+                adminTapCount += 1
+                if adminTapCount >= 5 {
+                    adminTapCount = 0
+                    showAdmin = true
+                }
+            } label: {
+                HStack {
+                    Label("О приложении", systemImage: "info.circle")
+                    Spacer()
+                    Text(AppInfo.version).foregroundStyle(Theme.Color.textSecondary)
+                }
+            }
+        }
+    }
+
+    private var dangerSection: some View {
+        Section {
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Label("Удалить аккаунт", systemImage: "trash")
+                    .foregroundStyle(Theme.Color.danger)
+            }
+        } footer: {
+            Text("Удаление аккаунта необратимо: анкета, фото, симпатии и переписка стираются с устройства.")
+                .font(Theme.Font.caption2)
+        }
+    }
+
+    private var versionFooter: some View {
+        Section {
+            EmptyView()
+        } footer: {
+            VStack(spacing: 4) {
+                Text("LoveFace \(AppInfo.version) (\(AppInfo.build))")
+                Text(AppInfo.copyright)
+            }
+            .font(Theme.Font.caption2)
+            .foregroundStyle(Theme.Color.textSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, Theme.Spacing.sm)
+        }
+    }
+
+    private var phoneMasked: String {
+        guard let phone = SecureStore.get(SecureStore.verifiedPhone) else { return "Телефон не подтверждён" }
+        let digits = phone.filter(\.isNumber)
+        guard digits.count >= 4 else { return phone }
+        return "+\(digits.prefix(1)) ••• •••-\(digits.suffix(2))-\(digits.suffix(4).prefix(2))"
     }
 }
 
-struct LegalTextView: View {
-    let title: String
-    let text: String
+/// Заблокированные пользователи.
+struct BlockedListView: View {
     var body: some View {
-        ScrollView {
-            Text(text).font(Theme.Font.body).foregroundStyle(Theme.Color.textPrimary).padding(Theme.Spacing.lg)
-        }
+        EmptyStateView(
+            symbol: "hand.raised",
+            title: "Заблокированных нет",
+            message: "Заблокировать можно из чата или анкеты — человек исчезнет из ленты и не сможет писать."
+        )
         .background(Theme.Color.background.ignoresSafeArea())
-        .navigationTitle(title)
+        .navigationTitle("Заблокированные")
     }
 }
 
-struct AboutView: View {
-    var body: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            Text("LoveFace").font(Theme.Font.largeTitle)
-            Text("Версия \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0")")
-                .foregroundStyle(Theme.Color.textSecondary)
-            Text("Бесплатно. Без подписок, рекламы и платных лайков.")
-                .font(Theme.Font.body).foregroundStyle(Theme.Color.textSecondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.Color.background.ignoresSafeArea())
+enum AppInfo {
+    static var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
     }
-}
-
-enum LegalTexts {
-    static let rules = """
-    LoveFace — приложение знакомств для совершеннолетних (18+).
-
-    1. Запрещены оскорбления, угрозы, травля, спам и мошенничество.
-    2. Запрещены материалы с участием несовершеннолетних и любые противоправные материалы.
-    3. Запрещена выдача себя за другого человека.
-    4. Жалобы рассматриваются модерацией; решения можно обжаловать апелляцией.
-    5. Все основные функции бесплатны.
-
-    Нарушения приводят к предупреждению, временному ограничению или блокировке.
-    """
-    static let privacy = """
-    Мы собираем минимально необходимое: аккаунт, профиль, фото, город, доставку сообщений и защиту от злоупотреблений.
-
-    Точные координаты не показываются другим пользователям — только город и приблизительное расстояние.
-    Телефон и e-mail не видны другим людям. Push не содержит текста переписки.
-    Вы можете очистить историю просмотров, скрыть/удалить фото и удалить аккаунт.
-
-    Вопросы по данным — через поддержку. Документ черновой до юридического заключения.
-    """
-}
-
-@MainActor
-final class SettingsViewModel: ObservableObject {
-    @Published var newLike = true
-    @Published var match = true
-    @Published var newMessage = true
-    @Published var dnd = false
-    @Published var dndStart = "22:00"
-    @Published var dndEnd = "08:00"
-
-    private struct Prefs: Decodable {
-        let newLikeEnabled: Bool
-        let matchEnabled: Bool
-        let newMessageEnabled: Bool
-        let doNotDisturbEnabled: Bool
-        let doNotDisturbStart: String?
-        let doNotDisturbEnd: String?
+    static var build: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
     }
-
-    private struct UpdatePrefs: Encodable {
-        let newLikeEnabled: Bool
-        let matchEnabled: Bool
-        let newMessageEnabled: Bool
-        let doNotDisturbEnabled: Bool
-        let doNotDisturbStart: String
-        let doNotDisturbEnd: String
-    }
-
-    func load() async {
-        guard let prefs: Prefs = try? await APIClient.shared.get("/notifications/preferences") else { return }
-        newLike = prefs.newLikeEnabled
-        match = prefs.matchEnabled
-        newMessage = prefs.newMessageEnabled
-        dnd = prefs.doNotDisturbEnabled
-        if let s = prefs.doNotDisturbStart { dndStart = s }
-        if let e = prefs.doNotDisturbEnd { dndEnd = e }
-    }
-
-    func saveNotifications() async {
-        _ = try? await APIClient.shared.patch("/notifications/preferences", body: UpdatePrefs(newLikeEnabled: newLike, matchEnabled: match, newMessageEnabled: newMessage, doNotDisturbEnabled: dnd, doNotDisturbStart: dndStart, doNotDisturbEnd: dndEnd)) as Prefs
-    }
+    static let copyright = "© 2026 LoveFace. Все права защищены."
 }
