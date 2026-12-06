@@ -1,9 +1,18 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { MediaModule } from '../media/media.module';
+import { LikesModule } from '../likes/likes.module';
+import { IntroController } from './intro.controller';
+import { IntroService } from './intro.service';
 
 /**
- * Граница модуля IntroMessagesModule (Этап 2 — каркас).
- * Реализация: Этап 6 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * IntroMessagesModule (Этап 6): одно вступительное на пару, статусы, приём через
+ * ответный лайк (мэтч+чат), отклонение/игнор/жалоба, медиа вступления.
  */
-@Module({})
+@Module({
+  imports: [AuthModule, MediaModule, LikesModule],
+  controllers: [IntroController],
+  providers: [IntroService],
+  exports: [IntroService],
+})
 export class IntroMessagesModule {}

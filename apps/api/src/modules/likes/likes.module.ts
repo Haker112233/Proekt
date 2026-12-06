@@ -1,9 +1,16 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { LikesController } from './likes.controller';
+import { LikesService } from './likes.service';
 
 /**
- * Граница модуля LikesModule (Этап 2 — каркас).
- * Реализация: Этап 6 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * LikesModule (Этап 6): лайки, отмена/отклонение, вкладки incoming/outgoing/mutual,
+ * мэтчи и DIRECT-чаты (создаются в транзакции, directKey уникален).
  */
-@Module({})
+@Module({
+  imports: [AuthModule],
+  controllers: [LikesController],
+  providers: [LikesService],
+  exports: [LikesService],
+})
 export class LikesModule {}
