@@ -1,9 +1,16 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { ChatsController } from './chats.controller';
+import { ChatsService } from './chats.service';
 
 /**
- * Граница модуля ChatsModule (Этап 2 — каркас).
- * Реализация: Этап 8 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * ChatsModule (Этап 8): список чатов, закрепление, mute, прочтение,
+ * удаление у себя, очистка истории (MessageVisibility).
  */
-@Module({})
+@Module({
+  imports: [AuthModule],
+  controllers: [ChatsController],
+  providers: [ChatsService],
+  exports: [ChatsService],
+})
 export class ChatsModule {}

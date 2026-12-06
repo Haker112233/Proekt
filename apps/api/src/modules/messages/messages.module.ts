@@ -1,9 +1,18 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { MediaModule } from '../media/media.module';
+import { ChatsModule } from '../chats/chats.module';
+import { MessagesController } from './messages.controller';
+import { MessagesService } from './messages.service';
 
 /**
- * Граница модуля MessagesModule (Этап 2 — каркас).
- * Реализация: Этап 8 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * MessagesModule (Этап 8): отправка/история/редактирование/удаление сообщений,
+ * одноразовые медиа с серверным контролем, статусы прочтения, видимость.
  */
-@Module({})
+@Module({
+  imports: [AuthModule, MediaModule, ChatsModule],
+  controllers: [MessagesController],
+  providers: [MessagesService],
+  exports: [MessagesService],
+})
 export class MessagesModule {}
