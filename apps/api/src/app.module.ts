@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ServeStaticModule } from '@nestjs/serve-static';
+import { join } from 'node:path';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.validation';
 import { HealthModule } from './health/health.module';
@@ -12,6 +14,7 @@ import { IntroMessagesModule } from './modules/intro-messages/intro-messages.mod
 import { LikesModule } from './modules/likes/likes.module';
 import { MediaModule } from './modules/media/media.module';
 import { MessagesModule } from './modules/messages/messages.module';
+import { StaffModule } from './modules/staff/staff.module';
 import { ModerationModule } from './modules/moderation/moderation.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PrivacyModule } from './modules/privacy/privacy.module';
@@ -25,6 +28,13 @@ import { RedisModule } from './redis/redis.module';
 
 @Module({
   imports: [
+    // Статическая админ-панель (Этап 11): /admin → public/admin/index.html.
+    // Все /api* маршруты обслуживает API, статика их не перехватывает.
+    ServeStaticModule.forRoot({
+      rootPath: join(__dirname, '..', 'public', 'admin'),
+      serveRoot: '/admin',
+      exclude: ['/api/{*path}', '/ws'],
+    }),
     // ConfigModule из ТЗ реализован через @nestjs/config + env.validation.
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     PrismaModule,
@@ -45,6 +55,7 @@ import { RedisModule } from './redis/redis.module';
     MessagesModule,
     CallsModule,
     NotificationsModule,
+    StaffModule,
     ModerationModule,
     VerificationModule,
     PrivacyModule,

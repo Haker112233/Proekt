@@ -1,9 +1,20 @@
-import { Module } from '@nestjs/common';
+import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module";
+import { StaffModule } from "../staff/staff.module";
+import { NotificationsModule } from "../notifications/notifications.module";
+import { RealtimeModule } from "../../realtime/realtime.module";
+import { AdminModerationController } from "./admin-moderation.controller";
+import { ModerationService } from "./moderation.service";
+import { ReportsController } from "./reports.controller";
 
 /**
- * Граница модуля ModerationModule (Этап 2 — каркас).
- * Реализация: Этап 11 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * ModerationModule (Этап 11): жалобы, очередь, решения, апелляции, аудит.
+ * AI-триаж не имитируется (Q3): приоритет очереди — по правилам категорий.
  */
-@Module({})
+@Module({
+  imports: [AuthModule, StaffModule, NotificationsModule, RealtimeModule],
+  controllers: [ReportsController, AdminModerationController],
+  providers: [ModerationService],
+  exports: [ModerationService],
+})
 export class ModerationModule {}

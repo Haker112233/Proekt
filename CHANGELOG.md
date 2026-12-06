@@ -2,6 +2,43 @@
 
 Формат: `## [Этап N] — дата`, изменения по категориям. Даты — по локальному времени заказчика на момент коммита.
 
+## [Этап 11] — 2026-12-06
+
+Модерация, RBAC персонала и админ-панель.
+
+### Добавлено
+- **Жалобы**: `POST /reports` (5 типов целей, 9 категорий; self-жалоба 400, чужое сообщение 404,
+  дедуп активных жалоб), `GET /reports/mine`, апелляции `POST /moderation/cases/:id/appeals`.
+  Жалоба создаёт `ModerationCase` с приоритетом по правилам — **AI-триаж не имитируется** (Q3).
+- **StaffModule**: отдельные `StaffUser`, bcrypt-пароли, JWT с `aud=staff`, bootstrap первого SUPER_ADMIN
+  (только пока сотрудников нет), вход с MFA-челленджем (dev-режим `STAFF_MFA_DEV`), управление сотрудниками
+  (SUPER_ADMIN), отзыв сессий при отключении.
+- **RBAC**: иерархия `SUPPORT=1 → ANALYST=2 → MODERATOR=3 → ADMIN=4 → SUPER_ADMIN=5`, `StaffAuthGuard`
+  с `@StaffRoles(...)`; пользовательский токен в админку не проходит (401) и наоборот.
+- **Решения**: WARNING / TEMPORARY_RESTRICTION (со сроком) / BLOCK / CONTENT_REMOVAL / NO_ACTION;
+  BLOCK блокирует пользователя и отзывает сессии, CONTENT_REMOVAL снимает фото/видео/сообщение;
+  каждое действие — `ModerationAction` + `AuditLog` со `staffUserId`.
+- **Апелляции**: решение APPROVED снимает блокировку и паузу; решают только ADMIN/SUPER_ADMIN.
+- **Админ-панель** `/admin`: vanilla-JS SPA поверх API (сводка, жалобы, апелляции, пользователи, remote config,
+  мониторинг, аудит); `ServeStaticModule` отдаёт страницу с того же сервера, `/api/*` не перехватывается.
+- **AdminModule**: поиск пользователей с маскированием e-mail/телефона, сводка, remote config с версионированием
+  и аудитом автора, публичный безопасный `/config` (без `internal.*`), мониторинг (латентность БД, uptime, сессии).
+- Документация `docs/api/MODERATION_ADMIN_API.md`.
+
+### Проверено
+- e2e `test/moderation.e2e-spec.ts` — 9/9: дедуп/self/чужое сообщение, изоляция токенов user↔staff,
+  RBAC (SUPPORT не решает, MODERATOR не блокирует, bootstrap одноразовый), приоритет очереди (MINOR=100),
+  assign + WARNING, TEMPORARY_RESTRICTION без срока → 400 и с сроком → пауза, BLOCK от SUPER_ADMIN
+  с отзывом сессий и записью в аудит, апелляция (403 для MODERATOR, APPROVED снимает блокировку),
+  MFA dev-код (неверный → 401, верный → токен), CONTENT_REMOVAL фото → REJECTED.
+- e2e `test/admin-panel.e2e-spec.ts` — 4/4: сводка, маскирование e-mail/телефона в поиске,
+  remote config (версии, аудит автора, скрытие `internal.*` в публичном `/config`, 403 для SUPPORT),
+  мониторинг с разделением ролей.
+- Полный прогон: **99/99 e2e**, **29/29 unit**, build чистый; два повторных прогона стабильны.
+- Живой smoke: `/admin` отдаёт панель (HTTP 200 после редиректа), `/api/docs` 200, bootstrap/login staff,
+  `/admin/overview`, `/admin/monitoring`, `/admin/remote-config` PUT/DELETE и публичный `/config`,
+  аудит пополняется; пользовательский токен на `/admin/overview` → 401.
+
 ## [Этап 10] — 2026-12-06
 
 Уведомления: центр, настройки/DND, устройства, push-абстракция.

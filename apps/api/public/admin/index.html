@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LoveFace — Админ-панель</title>
+<style>
+  :root { --bg:#0f1220; --card:#171b2e; --line:#262b45; --text:#e8eaf6; --muted:#9aa0bd; --accent:#6c7bff; --ok:#2ecc71; --warn:#f1c40f; --bad:#e74c3c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--card); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.2px; }
+  .grow { flex:1; }
+  main { padding:20px; max-width:1200px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .kpi { flex:1; min-width:150px; background:#1d2238; border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .kpi .v { font-size:22px; font-weight:700; }
+  .kpi .l { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
+  input, select, textarea { background:#10142a; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:9px 10px; font:inherit; }
+  button { background:var(--accent); border:0; color:#fff; border-radius:8px; padding:9px 14px; font:inherit; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+  button.danger { background:var(--bad); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+  .tab { padding:8px 14px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; }
+  .tab.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .muted { color:var(--muted); }
+  .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; background:#232a47; }
+  .tag.ok { background:rgba(46,204,113,.18); color:#7ee2a8; }
+  .tag.warn { background:rgba(241,196,15,.18); color:#f7dc6f; }
+  .tag.bad { background:rgba(231,76,60,.18); color:#ff9b90; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
+  .toast { position:fixed; right:20px; bottom:20px; background:#22304d; border:1px solid var(--line); padding:12px 16px; border-radius:10px; display:none; max-width:380px; }
+  .toast.err { border-color:var(--bad); }
+  #login { max-width:420px; margin:12vh auto; }
+  #login input { width:100%; margin-bottom:10px; }
+  code { color:#b9c2ff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LoveFace · Админ-панель</h1>
+  <span class="grow"></span>
+  <span id="who" class="muted"></span>
+  <button class="ghost" id="logout" style="display:none">Выйти</button>
+</header>
+
+<main>
+  <section id="login" class="card">
+    <h2 style="margin-top:0">Вход сотрудника</h2>
+    <p class="muted">Пароль передаётся по HTTPS, токен живёт 8 часов. При включённой MFA появится шаг с кодом.</p>
+    <input id="email" placeholder="e-mail" autocomplete="username" />
+    <input id="password" type="password" placeholder="Пароль" autocomplete="current-password" />
+    <button id="doLogin">Войти</button>
+    <div id="mfaBox" style="display:none;margin-top:12px">
+      <input id="mfaCode" placeholder="Код MFA" autocomplete="one-time-code" />
+      <button class="ghost" id="requestMfa">Запросить код (dev)</button>
+      <button id="verifyMfa">Подтвердить</button>
+    </div>
+    <p class="muted" style="font-size:12px;margin-bottom:0">API: <code id="apiBase"></code></p>
+  </section>
+
+  <section id="app" style="display:none">
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-tab="overview">Сводка</button>
+      <button class="tab" data-tab="queue">Жалобы</button>
+      <button class="tab" data-tab="appeals">Апелляции</button>
+      <button class="tab" data-tab="users">Пользователи</button>
+      <button class="tab" data-tab="config">Remote config</button>
+      <button class="tab" data-tab="monitor">Мониторинг</button>
+      <button class="tab" data-tab="audit">Аудит</button>
+    </div>
+    <div id="view"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = location.origin + '/api/v1';
+document.getElementById('apiBase').textContent = API;
+let token = sessionStorage.getItem('lf_staff_token') || '';
+let role = sessionStorage.getItem('lf_staff_role') || '';
+let challenge = '';
+
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(msg, isErr) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast' + (isErr ? ' err' : '');
+  t.style.display = 'block';
+  clearTimeout(t._h);
+  t._h = setTimeout(() => (t.style.display = 'none'), 3500);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) },
+  });
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = { raw: text }; }
+  if (!res.ok) {
+    const msg = body?.error?.message || body?.message || ('HTTP ' + res.status);
+    throw new Error(msg);
+  }
+  return body && Object.prototype.hasOwnProperty.call(body, 'data') ? body.data : body;
+}
+
+function showApp() {
+  $('#login').style.display = 'none';
+  $('#app').style.display = 'block';
+  $('#logout').style.display = 'inline-block';
+  $('#who').textContent = role ? 'роль: ' + role : '';
+  switchTab('overview');
+}
+
+function logout() {
+  token = ''; role = '';
+  sessionStorage.removeItem('lf_staff_token');
+  sessionStorage.removeItem('lf_staff_role');
+  location.reload();
+}
+
+$('#logout').onclick = logout;
+
+$('#doLogin').onclick = async () => {
+  try {
+    const data = await api('/admin/staff/login', { method: 'POST', body: JSON.stringify({ email: $('#email').value.trim(), password: $('#password').value }) });
+    if (data.mfaRequired) {
+      challenge = data.challengeToken;
+      $('#mfaBox').style.display = 'block';
+      toast('Требуется код MFA');
+      return;
+    }
+    token = data.accessToken; role = data.role;
+    sessionStorage.setItem('lf_staff_token', token);
+    sessionStorage.setItem('lf_staff_role', role);
+    showApp();
+  } catch (e) { toast(e.message, true); }
+};
+
+$('#requestMfa').onclick = async () => {
+  try {
+    const data = await api('/admin/staff/mfa/request', { method: 'POST', body: JSON.stringify({ challengeToken: challenge }) });
+    toast('dev-код: ' + data.devCode);
+  } catch (e) { toast(e.message, true); }
+};
+
+$('#verifyMfa').onclick = async () => {
+  try {
+    const data = await api('/admin/staff/mfa/verify', { method: 'POST', body: JSON.stringify({ challengeToken: challenge, code: $('#mfaCode').value.trim() }) });
+    token = data.accessToken; role = data.role;
+    sessionStorage.setItem('lf_staff_token', token);
+    sessionStorage.setItem('lf_staff_role', role);
+    showApp();
+  } catch (e) { toast(e.message, true); }
+};
+
+document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => switchTab(t.dataset.tab)));
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  const v = $('#view');
+  v.innerHTML = '<div class="card muted">Загрузка…</div>';
+  ({ overview, queue, appeals, users, config, monitor, audit })[name]().catch((e) => {
+    v.innerHTML = '<div class="card"><span class="tag bad">Ошибка</span> ' + esc(e.message) + '</div>';
+  });
+}
+
+async function overview() {
+  const [o, s] = await Promise.all([api('/admin/overview'), api('/admin/moderation/stats')]);
+  $('#view').innerHTML = `
+    <div class="card">
+      <h3 style="margin-top:0">Пользователи</h3>
+      <div class="row">
+        <div class="kpi"><div class="v">${o.users.total}</div><div class="l">всего</div></div>
+        <div class="kpi"><div class="v">${o.users.active7d}</div><div class="l">активны 7 дней</div></div>
+        <div class="kpi"><div class="v">${o.users.completeProfiles}</div><div class="l">анкет 100%</div></div>
+        <div class="kpi"><div class="v">+${o.growth.newLastDay}</div><div class="l">новых за сутки</div></div>
+        <div class="kpi"><div class="v">+${o.growth.newLastWeek}</div><div class="l">новых за неделю</div></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3 style="margin-top:0">Активность 24 часа</h3>
+        <div class="row">
+          <div class="kpi"><div class="v">${o.activity24h.messages}</div><div class="l">сообщений</div></div>
+          <div class="kpi"><div class="v">${o.activity24h.likes}</div><div class="l">лайков</div></div>
+          <div class="kpi"><div class="v">${o.activity24h.matches}</div><div class="l">мэтчей</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Модерация</h3>
+        <div class="row">
+          <div class="kpi"><div class="v">${s.openCases}</div><div class="l">открытых обращений</div></div>
+          <div class="kpi"><div class="v">${s.appealsPending}</div><div class="l">апелляций ждут</div></div>
+          <div class="kpi"><div class="v">${s.blockedUsers}</div><div class="l">заблокировано</div></div>
+          <div class="kpi"><div class="v">${s.mediaPending}</div><div class="l">медиа на проверке</div></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function queue() {
+  const data = await api('/admin/moderation/queue?limit=50');
+  const rows = data.items.map((c) => `
+    <tr>
+      <td><span class="tag ${c.priority >= 70 ? 'bad' : c.priority >= 50 ? 'warn' : ''}">${c.priority}</span></td>
+      <td>${esc(c.report?.category || '—')}<div class="muted" style="font-size:12px">${esc(c.targetType)}</div></td>
+      <td>${esc(c.report?.description || '')}</td>
+      <td>${esc(c.status)}</td>
+      <td><button class="ghost" data-case="${c.caseId}" data-act="assign">Взять</button>
+          <button data-case="${c.caseId}" data-act="decide">Решить</button></td>
+    </tr>`).join('');
+  $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Очередь модерации</h3>
+    <table><thead><tr><th>Приоритет</th><th>Категория</th><th>Описание</th><th>Статус</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Пусто</td></tr>'}</tbody></table></div>`;
+  $('#view').querySelectorAll('button[data-case]').forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.case;
+    try {
+      if (b.dataset.act === 'assign') { await api('/admin/moderation/cases/' + id + '/assign', { method: 'POST' }); toast('Обращение взято в работу'); }
+      else {
+        const action = prompt('Действие: WARNING, TEMPORARY_RESTRICTION, BLOCK, CONTENT_REMOVAL, NO_ACTION', 'WARNING');
+        if (!action) return;
+        let body = { action };
+        if (action === 'TEMPORARY_RESTRICTION') { const d = prompt('Дней ограничения', '3'); if (!d) return; body.restrictionDays = Number(d); }
+        const reason = prompt('Причина (необязательно)', '');
+        if (reason) body.reason = reason;
+        await api('/admin/moderation/cases/' + id + '/decide', { method: 'POST', body: JSON.stringify(body) });
+        toast('Решение сохранено');
+      }
+      queue();
+    } catch (e) { toast(e.message, true); }
+  }));
+}
+
+async function appeals() {
+  const data = await api('/admin/moderation/appeals');
+  const rows = data.map((a) => `
+    <tr><td>${esc(a.text)}</td><td>${esc(a.status)}</td><td>${new Date(a.createdAt).toLocaleString()}</td>
+    <td>${a.status === 'PENDING' ? `<button data-id="${a.id}" data-ok="1">Одобрить</button> <button class="danger" data-id="${a.id}" data-ok="0">Отклонить</button>` : ''}</td></tr>`).join('');
+  $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Апелляции</h3>
+    <p class="muted">Решают только ADMIN и SUPER_ADMIN.</p>
+    <table><thead><tr><th>Текст</th><th>Статус</th><th>Создана</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">Пусто</td></tr>'}</tbody></table></div>`;
+  $('#view').querySelectorAll('button[data-id]').forEach((b) => (b.onclick = async () => {
+    try {
+      await api('/admin/moderation/appeals/' + b.dataset.id + '/decide', { method: 'POST', body: JSON.stringify({ approve: b.dataset.ok === '1' }) });
+      toast('Апелляция рассмотрена'); appeals();
+    } catch (e) { toast(e.message, true); }
+  }));
+}
+
+async function users() {
+  $('#view').innerHTML = `<div class="card">
+    <h3 style="margin-top:0">Поиск пользователей</h3>
+    <div class="row"><input id="q" placeholder="e-mail, телефон, имя" style="flex:1" /><button id="go">Найти</button></div>
+    <p class="muted">e-mail и телефон маскируются; полные значения не отдаются списком.</p>
+    <div id="res"></div></div>`;
+  const run = async () => {
+    const q = $('#q').value.trim();
+    const data = await api('/admin/users?limit=25&q=' + encodeURIComponent(q));
+    $('#res').innerHTML = `<table><thead><tr><th>Имя</th><th>E-mail</th><th>Телефон</th><th>Статус</th><th>Город</th><th>Регистрация</th></tr></thead><tbody>${
+      data.map((u) => `<tr><td>${esc(u.profile?.displayName || '—')}</td><td>${esc(u.email || '—')}</td><td>${esc(u.phone || '—')}</td>
+        <td><span class="tag ${u.status === 'ACTIVE' ? 'ok' : u.status === 'BLOCKED' ? 'bad' : 'warn'}">${esc(u.status)}</span></td>
+        <td>${esc(u.profile?.cityName || '—')}</td><td>${new Date(u.createdAt).toLocaleDateString()}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ничего не найдено</td></tr>'
+    }</tbody></table>`;
+  };
+  $('#go').onclick = () => run().catch((e) => toast(e.message, true));
+  await run();
+}
+
+async function config() {
+  const data = await api('/admin/remote-config');
+  const rows = data.map((c) => `<tr><td><code>${esc(c.key)}</code></td><td><code>${esc(JSON.stringify(c.value))}</code></td><td>v${c.version}</td><td>${esc(c.description || '')}</td>
+    <td><button class="danger" data-key="${esc(c.key)}">Удалить</button></td></tr>`).join('');
+  $('#view').innerHTML = `<div class="card">
+    <h3 style="margin-top:0">Remote config</h3>
+    <div class="row">
+      <input id="ckey" placeholder="ключ (например feeds.radiusKm)" style="flex:1" />
+      <input id="cval" placeholder='JSON-значение ({"value":50})' style="flex:2" />
+      <button id="cset">Сохранить</button>
+    </div>
+    <p class="muted">Каждое изменение версионируется и попадает в аудит с автором. Ключи <code>internal.*</code> не отдаются клиентам.</p>
+    <table><thead><tr><th>Ключ</th><th>Значение</th><th>Версия</th><th>Описание</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Пусто</td></tr>'}</tbody></table>
+  </div>`;
+  $('#cset').onclick = async () => {
+    try {
+      let value;
+      const raw = $('#cval').value.trim() || 'true';
+      try { value = JSON.parse(raw); } catch { value = raw; }
+      await api('/admin/remote-config/' + encodeURIComponent($('#ckey').value.trim()), { method: 'PUT', body: JSON.stringify({ value }) });
+      toast('Сохранено'); config();
+    } catch (e) { toast(e.message, true); }
+  };
+  $('#view').querySelectorAll('button[data-key]').forEach((b) => (b.onclick = async () => {
+    try { await api('/admin/remote-config/' + encodeURIComponent(b.dataset.key), { method: 'DELETE' }); toast('Удалено'); config(); }
+    catch (e) { toast(e.message, true); }
+  }));
+}
+
+async function monitor() {
+  const m = await api('/admin/monitoring');
+  $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Мониторинг</h3>
+    <div class="row">
+      <div class="kpi"><div class="v"><span class="tag ${m.status === 'ok' ? 'ok' : 'bad'}">${esc(m.status)}</span></div><div class="l">состояние</div></div>
+      <div class="kpi"><div class="v">${m.dbLatencyMs} мс</div><div class="l">БД</div></div>
+      <div class="kpi"><div class="v">${Math.round(m.uptimeSec / 60)} мин</div><div class="l">uptime</div></div>
+      <div class="kpi"><div class="v">${m.memory.rssMb} МБ</div><div class="l">память</div></div>
+      <div class="kpi"><div class="v">${m.sessions?.active ?? '—'}</div><div class="l">активных сессий</div></div>
+      <div class="kpi"><div class="v">${m.sessions?.usersOnline15m ?? '—'}</div><div class="l">онлайн 15 мин</div></div>
+      <div class="kpi"><div class="v">${m.alerts24h?.failedEvents ?? 0}</div><div class="l">ошибок 24 ч</div></div>
+    </div></div>`;
+}
+
+async function audit() {
+  const data = await api('/admin/moderation/audit-log?limit=100');
+  const rows = data.items.map((l) => `<tr><td>${new Date(l.createdAt).toLocaleString()}</td><td><span class="tag">${esc(l.actorType)}</span></td>
+    <td><code>${esc(l.action)}</code></td><td class="muted">${esc(l.targetType || '')}</td><td class="muted" style="font-size:12px">${esc(l.targetId || '')}</td></tr>`).join('');
+  $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Аудит</h3>
+    <p class="muted">Метаданные без ПДн: телефоны, e-mail и тексты сообщений в журнал не попадают.</p>
+    <table><thead><tr><th>Время</th><th>Актор</th><th>Действие</th><th>Тип цели</th><th>Цель</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Пусто</td></tr>'}</tbody></table></div>`;
+}
+
+if (token) showApp();
+</script>
+</body>
+</html>

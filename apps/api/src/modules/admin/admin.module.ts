@@ -1,9 +1,13 @@
-import { Module } from '@nestjs/common';
+import { Module } from "@nestjs/common";
+import { StaffModule } from "../staff/staff.module";
+import { AdminController } from "./admin.controller";
+import { AdminService } from "./admin.service";
+import { PublicConfigController } from "./public-config.controller";
 
-/**
- * Граница модуля AdminModule (Этап 2 — каркас).
- * Реализация: Этап 11 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
- */
-@Module({})
+/** AdminModule (Этап 11): поиск, статистика, remote config, мониторинг. */
+@Module({
+  imports: [StaffModule],
+  controllers: [AdminController, PublicConfigController],
+  providers: [AdminService],
+})
 export class AdminModule {}
