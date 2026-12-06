@@ -29,6 +29,32 @@ struct ProfileEditView: View {
                     // Имя
                     LabeledField(title: "Имя", placeholder: "Анна", text: $draft.displayName, contentType: .givenName)
 
+                    // Ссылка на анкету: loveface.app/@ник — её отправляют друзьям.
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        SectionTitle(text: "Ссылка на анкету")
+                        HStack(spacing: 0) {
+                            Text("loveface.app/@")
+                                .font(Theme.Font.body)
+                                .foregroundStyle(Theme.Color.textSecondary)
+                            TextField("ник", text: $draft.username)
+                                .font(Theme.Font.body)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .onChange(of: draft.username) { _, value in
+                                    let clean = String(value.lowercased().filter {
+                                        $0.isLetter || $0.isNumber || $0 == "_"
+                                    }.prefix(20))
+                                    if clean != value { draft.username = clean }
+                                }
+                        }
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(height: 46)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                        Text("Только латиница, цифры и _. Если пусто — возьмётся имя.")
+                            .font(Theme.Font.caption2)
+                            .foregroundStyle(Theme.Color.textSecondary)
+                    }
+
                     // Город
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         SectionTitle(text: "Город")
@@ -97,11 +123,11 @@ struct ProfileEditView: View {
 
                     // Интересы
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        SectionTitle(text: "Интересы (до 8)")
+                        SectionTitle(text: "Интересы")
                         FlowLayout(spacing: Theme.Spacing.xs) {
                             ForEach(Interest.allCases) { interest in
                                 ChipView(title: interest.title, isSelected: draft.interests.contains(interest)) {
-                                    toggle(interest, in: &draft.interests, limit: 8)
+                                    toggle(interest, in: &draft.interests)
                                 }
                             }
                         }
@@ -124,6 +150,7 @@ struct ProfileEditView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .navigationTitle("Редактирование")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

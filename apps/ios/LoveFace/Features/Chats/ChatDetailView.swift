@@ -86,6 +86,11 @@ struct ChatDetailView: View {
                 PersonDetailsSheet(person: person)
             }
         }
+        .sheet(isPresented: $showReport) {
+            if let person = chat?.person {
+                ReportSheet(person: person, source: .chat)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -123,18 +128,6 @@ struct ChatDetailView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
-        }
-        .confirmationDialog("Что не так с человеком?", isPresented: $showReport, titleVisibility: .visible) {
-            ForEach(ReportReason.allCases) { reason in
-                Button(reason.title) {
-                    if let person = chat?.person {
-                        LocalStore.shared.report(person: person, reason: reason.rawValue)
-                        session.refreshCounts()
-                        dismiss()
-                    }
-                }
-            }
-            Button("Отмена", role: .cancel) {}
         }
         .alert("Заблокировать \(chat?.person.displayName ?? "")?", isPresented: $showBlockConfirm) {
             Button("Заблокировать", role: .destructive) {

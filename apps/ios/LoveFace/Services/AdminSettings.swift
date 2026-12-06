@@ -78,6 +78,34 @@ enum AdminSettings {
         set { defaults.set(newValue, forKey: "admin.support") }
     }
 
+    // MARK: Помощник-нейросеть для разбора жалоб
+
+    /// Провайдер ИИ: пусто — помощник выключен и работает встроенный разбор.
+    static var aiProvider: String {
+        get { defaults.string(forKey: "admin.ai.provider") ?? "openai" }
+        set { defaults.set(newValue, forKey: "admin.ai.provider") }
+    }
+
+    /// Ключ API нейросети (хранится в Keychain).
+    static var aiToken: String {
+        get { SecureStore.get(SecureStore.aiToken) ?? "" }
+        set { SecureStore.set(newValue, for: SecureStore.aiToken) }
+    }
+
+    static var aiModel: String {
+        get { defaults.string(forKey: "admin.ai.model") ?? "gpt-4o-mini" }
+        set { defaults.set(newValue, forKey: "admin.ai.model") }
+    }
+
+    /// Человеческий адрес API для выбранного провайдера.
+    static var aiEndpoint: URL? {
+        switch aiProvider {
+        case "openai": return URL(string: "https://api.openai.com/v1/chat/completions")
+        case "deepseek": return URL(string: "https://api.deepseek.com/chat/completions")
+        default: return nil
+        }
+    }
+
     static var smsSummary: String {
         let config = SMSService.config()
         if config.provider == .none { return "только локальный код" }

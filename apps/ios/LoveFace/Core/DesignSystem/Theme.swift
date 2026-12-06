@@ -321,6 +321,17 @@ extension View {
         )
     }
 
+    /// Скрытие клавиатуры тапом — для отдельных полей ввода:
+    /// `TextField(...).hideKeyboardOnTap()`.
+    func hideKeyboardOnTap() -> some View {
+        self.onTapGesture {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
+        }
+    }
+
     func cardStyle() -> some View {
         self
             .padding(Theme.Spacing.md)

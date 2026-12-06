@@ -104,6 +104,8 @@ struct UserProfile: Codable, Identifiable, Equatable {
     var searchOnlyMyCity: Bool
     /// Публичная страница (только у владельца приложения): посты, подписчики.
     var hasPublicPage: Bool
+    /// Ник для ссылки на анкету: loveface.app/@ник
+    var username: String = ""
     var createdAt: Date
 
     var age: Int {
@@ -278,4 +280,48 @@ struct OwnerComment: Codable, Identifiable, Equatable {
     var author: String
     var text: String
     var createdAt: Date
+}
+
+// MARK: - Жалобы
+
+/// Жалоба от пользователя: приходит владельцу в админку.
+struct Report: Codable, Identifiable, Equatable {
+    enum Status: String, Codable, CaseIterable, Identifiable {
+        case new        // новая, никто не смотрел
+        case inReview   // разбираю
+        case resolved   // решено
+        case rejected   // отклонена
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .new: return "Новая"
+            case .inReview: return "В работе"
+            case .resolved: return "Решена"
+            case .rejected: return "Отклонена"
+            }
+        }
+    }
+
+    enum Source: String, Codable {
+        case profile, chat
+    }
+
+    var id: String
+    var personID: String
+    var personName: String
+    var personCity: String
+    var personPhotoID: String?
+    var source: Source
+    /// Категория: спам, фейк, другое…
+    var category: String
+    /// Что именно произошло — обязательно, если категория «Другое»,
+    /// и очень желательно во всех остальных случаях.
+    var details: String
+    /// Последние сообщения из чата — контекст для разбора.
+    var context: String
+    var createdAt: Date
+    var status: Status
+    /// Пометка владельца при разборе.
+    var adminNote: String
 }

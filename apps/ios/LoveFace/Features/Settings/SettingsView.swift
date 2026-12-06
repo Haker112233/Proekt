@@ -4,6 +4,7 @@ import SwiftUI
 /// Скрытый вход в админ-панель — долгое нажатие на «О приложении».
 struct SettingsView: View {
     @Environment(Session.self) private var session
+    @Bindable private var liveStore = LocalStore.shared
 
     @State private var showRules = false
     @State private var showDeleteConfirm = false
@@ -25,6 +26,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .listRowBackground(Theme.Color.surface)
             .navigationTitle("Настройки")
             .sheet(isPresented: $showRules) { RulesSheet() }
@@ -157,10 +159,18 @@ struct SettingsView: View {
                     Label("Админ-панель", systemImage: "crown.fill")
                         .foregroundStyle(Theme.Color.accent)
                     Spacer()
+                    if LocalStore.shared.newReportCount > 0 {
+                        Text("\(LocalStore.shared.newReportCount) жалоб")
+                            .font(Theme.Font.caption2)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Theme.Color.danger))
+                    }
                     Text("владелец").font(Theme.Font.caption2).foregroundStyle(Theme.Color.accentSoft)
                 }
             }
-            Text("ID разработчика: \(AdminSettings.ownerDeveloperID). Сервер, SMS-шлюз, контент и пароль — внутри.")
+            Text("ID разработчика: \(AdminSettings.ownerDeveloperID). Жалобы, сервер, SMS-шлюз, контент и пароль — внутри.")
                 .font(Theme.Font.caption2)
                 .foregroundStyle(Theme.Color.textSecondary)
         } header: {
@@ -214,6 +224,7 @@ struct BlockedListView: View {
             message: "Заблокировать можно из чата или анкеты — человек исчезнет из ленты и не сможет писать."
         )
         .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
         .navigationTitle("Заблокированные")
     }
 }

@@ -43,6 +43,7 @@ struct PhoneAuthView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
         .sheet(isPresented: $showRules) { RulesSheet() }
         .sheet(isPresented: $showDiagnostics) {
             NavigationStack {
@@ -338,6 +339,7 @@ struct RulesSheet: View {
                 }
             }
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .navigationTitle(tab == 0 ? "Правила" : "Конфиденциальность")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

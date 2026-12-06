@@ -55,13 +55,25 @@ final class LocalStore {
     private func readProfile() -> UserProfile? {
         guard let data = try? Data(contentsOf: url("profile")) else { return nil }
         if let value = try? decoder.decode(UserProfile.self, from: data) { return value }
-        // Старый формат: добираем недостающее вручную.
+        // Старый формат: добираем недостающее.
         guard var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         if json["searchRadiusKm"] == nil { json["searchRadiusKm"] = 50 }
         if json["searchOnlyMyCity"] == nil { json["searchOnlyMyCity"] = false }
         if json["hasPublicPage"] == nil { json["hasPublicPage"] = false }
+        if json["username"] == nil { json["username"] = "" }
         guard let patched = try? JSONSerialization.data(withJSONObject: json) else { return nil }
         return try? decoder.decode(UserProfile.self, from: patched)
+    }
+
+    /// Чтение с запасными значениями: данные, сохранённые старой версией,
+    /// получают новые поля по умолчанию и не теряются после обновления.
+    private func readLenient<T: Decodable>(_ name: String, as: T.Type, defaults: [String: Any]) -> T? {
+        guard let data = try? Data(contentsOf: url(name)) else { return nil }
+        if let value = try? decoder.decode(T.self, from: data) { return value }
+        guard var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        for (key, value) in defaults where json[key] == nil { json[key] = value }
+        guard let patched = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? decoder.decode(T.self, from: patched)
     }
 
     private func write<T: Encodable>(_ value: T, to name: String) {
@@ -77,9 +89,22 @@ final class LocalStore {
         matches = read("matches", as: [Match].self) ?? []
         chats = read("chats", as: [Chat].self) ?? []
         loadOwnerPage()
+        loadReports()
     }
 
     // MARK: Аккаунт
+
+    /// Короткая ссылка на анкету: ник, иначе имя, иначе id.
+    func profileLink(for profile: UserProfile?) -> String {
+        guard let profile else { return "loveface.app" }
+        let raw = profile.username.isEmpty ? profile.displayName : profile.username
+        let slug = raw
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "_")
+            .filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        let tail = slug.isEmpty ? String(profile.id.prefix(8)) : slug
+        return "loveface.app/@\(tail)"
+    }
 
     func saveProfile(_ value: UserProfile) {
         profile = value
@@ -96,8 +121,9 @@ final class LocalStore {
         ownerPosts = []
         subscribers = []
         likedPostIDs = []
+        reports = []
         for name in ["profile", "catalog", "decisions", "incoming", "matches", "chats",
-                     "owner.posts", "owner.subscribers", "owner.likes"] {
+                     "owner.posts", "owner.subscribers", "owner.likes", "reports", "reports.v2"] {
             try? FileManager.default.removeItem(at: url(name))
         }
         PhotoStore.shared.deleteAll()
@@ -130,7 +156,8 @@ final class LocalStore {
     private(set) var likedPostIDs: Set<String> = []
 
     func loadOwnerPage() {
-        ownerPosts = read("owner.posts", as: [OwnerPost].self) ?? []
+        ownerPosts = readLenient("owner.posts", as: [OwnerPost].self,
+                                 defaults: ["isPinned": false, "comments": []]) ?? []
         subscribers = read("owner.subscribers", as: [OwnerSubscriber].self) ?? []
         likedPostIDs = Set(read("owner.likes", as: [String].self) ?? [])
     }
@@ -374,6 +401,74 @@ final class LocalStore {
         write(chats, to: "chats")
         write(matches, to: "matches")
     }
+
+    // MARK: Жалобы
+
+    /// Все жалобы — только владельцу в админку.
+    private(set) var reports: [Report] = []
+
+    func loadReports() {
+        reports = readLenient("reports.v2", as: [Report].self,
+                              defaults: ["status": "new", "adminNote": "", "details": "",
+                                         "context": "", "source": "profile"]) ?? []
+    }
+
+    private func saveReports() {
+        reports.sort { $0.createdAt > $1.createdAt }
+        write(reports, to: "reports.v2")
+    }
+
+    /// Отправить жалобу. Описание «Другое» обязательно — проверяем на входе.
+    @discardableResult
+    func submitReport(person: Person, category: String, details: String, source: Report.Source) -> Bool {
+        let trimmed = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        if category == ReportReason.other.title, trimmed.isEmpty { return false }
+        let chat = chats.first { $0.person.id == person.id }
+        let context = (chat?.messages.suffix(8) ?? [])
+            .map { message in
+                let text = message.text.isEmpty ? "[вложение]" : message.text
+                return "\(message.senderID == "me" ? "Я" : person.displayName): \(text)"
+            }
+            .joined(separator: "\n")
+        let report = Report(
+            id: UUID().uuidString,
+            personID: person.id,
+            personName: person.displayName,
+            personCity: person.city,
+            personPhotoID: person.photoIDs.first,
+            source: source,
+            category: category,
+            details: trimmed,
+            context: context,
+            createdAt: Date(),
+            status: .new,
+            adminNote: ""
+        )
+        reports.insert(report, at: 0)
+        saveReports()
+        block(person: person)
+        return true
+    }
+
+    func setReportStatus(_ status: Report.Status, id: String) {
+        guard let index = reports.firstIndex(where: { $0.id == id }) else { return }
+        reports[index].status = status
+        saveReports()
+    }
+
+    func setReportNote(_ note: String, id: String) {
+        guard let index = reports.firstIndex(where: { $0.id == id }) else { return }
+        reports[index].adminNote = note
+        saveReports()
+    }
+
+    func deleteReport(id: String) {
+        reports.removeAll { $0.id == id }
+        saveReports()
+    }
+
+    /// Сколько новых жалоб — бейдж в настройках и вкладке.
+    var newReportCount: Int { reports.filter { $0.status == .new }.count }
 
     func report(person: Person, reason: String) {
         let entry = ["personId": person.id, "reason": reason, "date": ISO8601DateFormatter().string(from: Date())]

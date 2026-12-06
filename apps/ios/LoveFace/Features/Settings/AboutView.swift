@@ -20,6 +20,7 @@ struct AboutView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
         .navigationTitle("О приложении")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showRules) { RulesSheet() }
@@ -152,9 +153,7 @@ struct AboutView: View {
     }
 
     private var profileLink: String {
-        let id = profile?.id ?? "loveface"
-        let name = (profile?.displayName ?? "LoveFace").replacingOccurrences(of: " ", with: "_")
-        return "loveface.app/@\(name.lowercased())/\(String(id.prefix(8)))"
+        LocalStore.shared.profileLink(for: profile)
     }
 
     // MARK: Ссылки

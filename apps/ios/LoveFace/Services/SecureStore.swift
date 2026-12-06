@@ -67,4 +67,5 @@ enum SecureStore {
     static let smsFrom = "sms.from"
     static let adminPIN = "admin.pin"
     static let apiBaseURL = "api.baseurl"
+    static let aiToken = "ai.token"
 }

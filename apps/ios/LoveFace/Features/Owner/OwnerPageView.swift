@@ -30,6 +30,7 @@ struct OwnerPageView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
         .navigationTitle("Страница создателя")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -143,10 +144,7 @@ struct OwnerPageView: View {
     }
 
     private var profileLink: String {
-        let id = profile?.id ?? "loveface"
-        let name = (profile?.displayName ?? "LoveFace")
-            .replacingOccurrences(of: " ", with: "_")
-        return "loveface.app/@\(name.lowercased())/\(String(id.prefix(8)))"
+        LocalStore.shared.profileLink(for: profile)
     }
 
     private func statItem(_ value: String, _ title: String) -> some View {
@@ -259,6 +257,22 @@ struct PostCard: View {
                         .font(Theme.Font.caption2)
                         .foregroundStyle(Theme.Color.accentSoft)
                 }
+                if isOwner {
+                    Menu {
+                        Button { onPin() } label: {
+                            Label(post.isPinned ? "Открепить" : "Закрепить", systemImage: "pin")
+                        }
+                        Button(role: .destructive) { onDelete() } label: {
+                            Label("Удалить пост", systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.Color.textSecondary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                }
             }
 
             if !post.text.isEmpty {
@@ -268,14 +282,18 @@ struct PostCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if !post.photoIDs.isEmpty {
-                let columns = post.photoIDs.count == 1
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
-                LazyVGrid(columns: columns, spacing: 4) {
+            if post.photoIDs.count == 1, let only = post.photoIDs.first {
+                ProfilePhoto(photoID: only)
+                    .frame(height: 240)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+            } else if !post.photoIDs.isEmpty {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)],
+                          spacing: 4) {
                     ForEach(post.photoIDs.prefix(4), id: \.self) { id in
                         ProfilePhoto(photoID: id)
-                            .frame(height: post.photoIDs.count == 1 ? 220 : 130)
+                            .frame(height: 130)
                             .frame(maxWidth: .infinity)
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
@@ -306,16 +324,6 @@ struct PostCard: View {
         }
         .padding(Theme.Spacing.md)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.lg).fill(Theme.Color.surface))
-        .contextMenu {
-            if isOwner {
-                Button { onPin() } label: {
-                    Label(post.isPinned ? "Открепить" : "Закрепить", systemImage: "pin")
-                }
-                Button(role: .destructive) { onDelete() } label: {
-                    Label("Удалить пост", systemImage: "trash")
-                }
-            }
-        }
     }
 }
 
@@ -357,6 +365,7 @@ struct PostComposerSheet: View {
                 .padding(Theme.Spacing.md)
             }
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .navigationTitle("Новый пост")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -432,6 +441,7 @@ struct SubscribersSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .navigationTitle("Подписчики")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

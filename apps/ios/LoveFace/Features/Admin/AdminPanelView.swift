@@ -81,6 +81,7 @@ struct AdminPanelView: View {
             .padding(Theme.Spacing.lg)
         }
         .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
         .onAppear { AdminSettings.ensureDefaultPassword() }
     }
 
@@ -99,6 +100,7 @@ struct AdminPanelView: View {
 
 struct AdminSettingsView: View {
     @Environment(Session.self) private var session
+    @Bindable private var liveStore = LocalStore.shared
 
     @State private var apiURL = AdminSettings.apiBaseURL
     @State private var provider = SMSService.config().provider
@@ -113,6 +115,31 @@ struct AdminSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                NavigationLink {
+                    ReportsAdminView()
+                } label: {
+                    HStack {
+                        Label("Жалобы", systemImage: "exclamationmark.bubble.fill")
+                            .foregroundStyle(Theme.Color.accent)
+                        Spacer()
+                        if LocalStore.shared.newReportCount > 0 {
+                            Text("\(LocalStore.shared.newReportCount)")
+                                .font(Theme.Font.captionBold)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Theme.Color.danger))
+                        }
+                    }
+                }
+            } header: {
+                Text("Модерация")
+            } footer: {
+                Text("Жалобы от пользователей на анкеты и переписку. Разбор — вручную или с помощником-нейросетью.")
+                    .font(Theme.Font.caption2)
+            }
+
             Section {
                 HStack {
                     Image(systemName: "crown.fill").foregroundStyle(Theme.Color.accent)

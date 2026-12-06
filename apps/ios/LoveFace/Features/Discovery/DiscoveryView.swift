@@ -415,7 +415,6 @@ struct PersonDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Session.self) private var session
     @State private var showReport = false
-    @State private var reported = false
 
     var body: some View {
         NavigationStack {
@@ -503,21 +502,17 @@ struct PersonDetailsSheet: View {
                 }
             }
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Закрыть") { dismiss() }
                 }
             }
-            .confirmationDialog("Что не так с анкетой?", isPresented: $showReport, titleVisibility: .visible) {
-                ForEach(ReportReason.allCases) { reason in
-                    Button(reason.title) {
-                        LocalStore.shared.report(person: person, reason: reason.rawValue)
-                        reported = true
-                        dismiss()
-                    }
+            .sheet(isPresented: $showReport) {
+                ReportSheet(person: person, source: .profile) {
+                    dismiss()
                 }
-                Button("Отмена", role: .cancel) {}
             }
         }
         .preferredColorScheme(.dark)
@@ -643,6 +638,7 @@ struct FeedFiltersSheet: View {
                 .padding(Theme.Spacing.lg)
             }
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .navigationTitle("Фильтры")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -752,6 +748,7 @@ struct OutreachSheet: View {
             }
             .padding(Theme.Spacing.lg)
             .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
             .navigationTitle("Написать первым")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

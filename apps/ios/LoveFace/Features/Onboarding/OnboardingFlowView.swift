@@ -41,6 +41,7 @@ struct OnboardingFlowView: View {
             navigation
         }
         .background(Theme.Color.background.ignoresSafeArea())
+        .dismissKeyboardOnTap()
         .sheet(isPresented: $showRules) { RulesSheet() }
     }
 
@@ -179,13 +180,13 @@ struct OnboardingFlowView: View {
 
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 SectionTitle(text: "Интересы")
-                Text("Выберите до 8 — по ним проще начать разговор.")
+                Text("Выбирайте все, что нравится — по ним проще начать разговор.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
                 FlowLayout(spacing: Theme.Spacing.xs) {
                     ForEach(Interest.allCases) { interest in
                         ChipView(title: interest.title, isSelected: draft.interests.contains(interest)) {
-                            toggle(interest, in: &draft.interests, limit: 8)
+                            toggle(interest, in: &draft.interests)
                         }
                     }
                 }
