@@ -2,6 +2,16 @@
 
 Формат: `## [Этап N] — дата`, изменения по категориям. Даты — по локальному времени заказчика на момент коммита.
 
+## [Этап 1] — 2026-12-06
+### Добавлено
+- Docker Compose для локального окружения: PostgreSQL+PostGIS и Redis, healthcheck-и, именованные volume (`infrastructure/docker/docker-compose.yml`).
+- `.env.example` — все переменные окружения для локальной разработки без секретов.
+- Корневой `package.json` (npm workspaces, Node ≥20).
+- CI-конфиг (compose config + Prisma validate) подготовлен в `docs/ci/github-actions-ci.yml.txt`; активация в `.github/workflows/` ожидает scope `workflow` у токена.
+### Решения (автономно, по поручению заказчика «делай сам без подтверждения»)
+- Q6 для локальной разработки: PostGIS-образ; production-провайдер уточняется отдельно.
+- SMS: dev-адаптер с логом только в dev (не production-интеграция).
+
 ## [Этап 0] — 2026-12-06
 ### Добавлено
 - Анализ требований: функциональные/нефункциональные требования, противоречия и недостающие зависимости (`docs/architecture/REQUIREMENTS_ANALYSIS.md`).

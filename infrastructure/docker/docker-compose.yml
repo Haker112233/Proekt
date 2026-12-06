@@ -1,0 +1,54 @@
+# LoveFace — локальное окружение (Этап 1)
+# Запуск: cp .env.example .env && docker compose -f infrastructure/docker/docker-compose.yml up -d
+# Значения по умолчанию — только для локальной разработки, не production.
+
+services:
+  postgres:
+    # PostGIS-образ: выбран для локальной разработки (решение агента по Q6 в рамках автономной работы,
+    # пересматривается под фактического провайдера). Расширение создаётся миграцией Этапа 2.
+    image: postgis/postgis:16-3.4
+    container_name: loveface-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-loveface}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-loveface_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-loveface_dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-loveface} -d ${POSTGRES_DB:-loveface_dev}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - loveface-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: loveface-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - loveface-net
+
+volumes:
+  postgres_data:
+    name: loveface_postgres_data
+  redis_data:
+    name: loveface_redis_data
+
+networks:
+  loveface-net:
+    name: loveface-net
+    driver: bridge

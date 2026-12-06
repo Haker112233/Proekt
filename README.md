@@ -10,8 +10,21 @@
 | Этап | Статус |
 |---|---|
 | 0. Анализ и подготовка | ✅ Выполнен (документация, ER-модель, Prisma-схема, API, план, вопросы) |
-| 1. Инфраструктура и репозиторий | ⏭️ Следующий |
-| 2–15. Backend → iOS → тестирование → запуск | Поэтапно, с проверкой каждого этапа |
+| 1. Инфраструктура и репозиторий | ✅ Выполнен (Docker Compose PostgreSQL+PostGIS/Redis, env-шаблон, CI) |
+| 2. База данных и backend-каркас | 🔄 В работе |
+| 3–15. Auth → iOS → тестирование → запуск | Поэтапно, автономно, с проверкой каждого этапа |
+
+## Локальный запуск инфраструктуры (Этап 1)
+
+Требуется Docker с Docker Compose v2:
+
+```bash
+cp .env.example .env   # локальные значения только для разработки
+docker compose -f infrastructure/docker/docker-compose.yml up -d
+docker compose -f infrastructure/docker/docker-compose.yml ps  # postgres и redis должны стать healthy
+```
+
+Проверка конфига без запуска: `npm run infra:config`.
 
 Текущий этап, сделанное, тесты и ожидаемые решения заказчика: [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 История изменений: [`CHANGELOG.md`](CHANGELOG.md).

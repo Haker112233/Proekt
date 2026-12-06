@@ -1,0 +1,17 @@
+{
+  "name": "loveface",
+  "private": true,
+  "version": "0.1.0",
+  "description": "LoveFace — бесплатное приложение знакомств 18+. Монорепозиторий: API, admin-web, iOS (по этапам).",
+  "workspaces": [
+    "apps/api"
+  ],
+  "scripts": {
+    "infra:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infrastructure/docker/docker-compose.yml down",
+    "infra:config": "docker compose -f infrastructure/docker/docker-compose.yml config"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
