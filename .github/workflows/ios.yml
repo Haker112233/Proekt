@@ -1,14 +1,18 @@
 name: iOS build
 
-# Собирает LoveFace.app и неподписанный LoveFace.ipa.
+# Собирает LoveFace.app и неподписанный LoveFace.ipa на macOS-раннере GitHub.
+#
+# ВАЖНО про macOS-раннеры: они тарифицируются (10-кратный множитель) и недоступны,
+# пока у владельца аккаунта не добавлены платёжные данные / не выбрана платная
+# минута в настройках биллинга. Без этого запуск отменяется сразу, ещё до шагов.
+# Проверить/включить: https://github.com/settings/billing  и
+# Settings → Actions → General → Billing.
+#
 # Неподписанный .ipa ставится на iPhone через AltStore/Sideloadly (нужен ваш Apple ID —
 # подпись привязана к устройству и заранее не генерируется).
 #
-# Для подписанной сборки добавьте секреты репозитория (Settings → Secrets and variables → Actions):
-#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 — ключ App Store Connect API
-#   APPLE_TEAM_ID — Team ID
-#   APP_IDENTIFIER — App ID с сертификатом Apple Distribution и provisioning profile
-# Тогда шаг «Signed build» соберёт сборку, которую можно загрузить в TestFlight.
+# Для подписанной сборки добавьте секреты (Settings → Secrets and variables → Actions):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID, APP_IDENTIFIER.
 
 on:
   push:
@@ -18,16 +22,16 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-14
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ubuntu smoke (проверка триггера Actions)
-        run: |
-          echo "Actions работает: ubuntu-раннер запущен."
-          echo "iOS-шаг требует macOS (платные минуты/биллинг) — см. README ниже."
-          uname -a
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
       - name: Generate Xcode project
         working-directory: apps/ios
@@ -77,9 +81,8 @@ jobs:
           APP_IDENTIFIER: ${{ secrets.APP_IDENTIFIER }}
         run: |
           set -euo pipefail
-          # Контекст secrets нельзя использовать в if: — проверяем наличие здесь.
           if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ]; then
-            echo "Секреты App Store Connect не заданы — шаг пропущен (это нормально)."
+            echo "Секреты App Store Connect не заданы — шаг пропущен (норма)."
             exit 0
           fi
           mkdir -p ~/.appstoreconnect/private_keys
