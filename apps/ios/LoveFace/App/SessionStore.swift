@@ -18,10 +18,10 @@ final class Session {
 
     // MARK: Готовность
 
-    var hasVerifiedPhone: Bool {
-        guard let phone = SecureStore.get(SecureStore.verifiedPhone), !phone.isEmpty else { return false }
-        return true
-    }
+    /// Зависит от наблюдаемого AuthService — экран входа переключится сразу.
+    var hasVerifiedPhone: Bool { AuthService.shared.isPhoneVerified }
+
+    var verifiedPhone: String { AuthService.shared.verifiedPhone ?? "" }
 
     var profile: UserProfile? { store.profile }
 

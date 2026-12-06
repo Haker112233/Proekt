@@ -1,4 +1,5 @@
 import SwiftUI
+import Security
 
 /// Админ-панель владельца приложения. Открывается долгим нажатием на «О приложении»
 /// в настройках (5 тапов) и вводом PIN-кода.
@@ -167,6 +168,16 @@ struct AdminSettingsView: View {
             }
 
             Section {
+                NavigationLink {
+                    AdminDiagnosticsView()
+                } label: {
+                    Label("Диагностика", systemImage: "stethoscope")
+                }
+            } header: {
+                Text("Проверка")
+            }
+
+            Section {
                 Button("Сохранить настройки") { save() }
                     .fontWeight(.semibold)
                 Button("Проверить SMS-шлюз") { Task { await testSMS() } }
@@ -215,5 +226,115 @@ struct AdminSettingsView: View {
         status = "Отправляю тестовое SMS…"
         let error = await SMSService.send(code: "123456", to: SecureStore.get(SecureStore.verifiedPhone) ?? "+79990000000")
         status = error == nil ? "Тестовое SMS отправлено" : "Ошибка: \(error ?? "")"
+    }
+}
+
+/// Диагностика — отвечает на вопрос «почему не пускает».
+struct AdminDiagnosticsView: View {
+    @State private var phone = ""
+    @State private var code = ""
+    @State private var log: [String] = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                statusCard
+
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    SectionTitle(text: "Проверка входа")
+                    TextField("+7 999 123-45-67", text: $phone)
+                        .keyboardType(.phonePad)
+                        .padding(Theme.Spacing.md)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                    HStack {
+                        Button("Запросить код") {
+                            Task {
+                                do {
+                                    try await AuthService.shared.requestCode(phone: phone)
+                                    add("Код запрошен для \(AuthService.shared.pending?.phone ?? phone)")
+                                    if let fallback = AuthService.shared.fallbackCode {
+                                        add("SMS не отправлена → код на экране: \(fallback)")
+                                    } else {
+                                        add("SMS отправлена через \(SMSService.config().provider.title)")
+                                    }
+                                } catch {
+                                    add("Ошибка: \((error as? LocalizedError)?.errorDescription ?? "неизвестно")")
+                                }
+                            }
+                        }
+                        Spacer()
+                        Button("Подтвердить") {
+                            Task {
+                                do {
+                                    try AuthService.shared.verify(code)
+                                    add("Вход подтверждён. Телефон в сессии: \(AuthService.shared.verifiedPhone ?? "-")")
+                                } catch {
+                                    add("Ошибка кода: \((error as? LocalizedError)?.errorDescription ?? "неизвестно")")
+                                }
+                            }
+                        }
+                        .disabled(code.isEmpty)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+
+                    TextField("Код из SMS (или с экрана)", text: $code)
+                        .keyboardType(.numberPad)
+                        .padding(Theme.Spacing.md)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                }
+                .cardStyle()
+
+                if !log.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionTitle(text: "Журнал")
+                        ForEach(Array(log.enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.system(size: 12, design: .monospaced))
+                        }
+                        Button("Копировать журнал") {
+                            UIPasteboard.general.string = log.joined(separator: "\n")
+                        }
+                        .font(Theme.Font.captionBold)
+                    }
+                    .cardStyle()
+                }
+
+                Text("Пришлите этот журнал, если что-то не работает — по нему видно, где именно останавливается вход.")
+                    .font(Theme.Font.caption2)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
+            .padding(Theme.Spacing.md)
+        }
+        .background(Theme.Color.background.ignoresSafeArea())
+        .navigationTitle("Диагностика")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            SectionTitle(text: "Состояние")
+            row("Каналы SMS", AdminSettings.smsSummary)
+            row("Keychain", SecureStore.keychainStatus == errSecSuccess ? "работает" : "код \(SecureStore.keychainStatus)")
+            row("Сессия в памяти", AuthService.shared.isPhoneVerified
+                ? "номер подтверждён: \(AuthService.shared.verifiedPhone ?? "")"
+                : "не подтверждалась")
+            row("Анкета", LocalStore.shared.profile == nil ? "не заполнена" : "есть")
+            row("Анкеты в каталоге", "\(LocalStore.shared.catalog.count)")
+            row("Версия", "\(AppInfo.version) (\(AppInfo.build))")
+            row("Сервер", AdminSettings.apiBaseURL.isEmpty ? "не подключён" : AdminSettings.apiBaseURL)
+        }
+        .cardStyle()
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(title).foregroundStyle(Theme.Color.textSecondary)
+            Spacer()
+            Text(value).foregroundStyle(Theme.Color.textPrimary).multilineTextAlignment(.trailing)
+        }
+        .font(Theme.Font.caption)
+    }
+
+    private func add(_ line: String) {
+        log.insert("\(Date().formatted(date: .omitted, time: .standard))  \(line)", at: 0)
     }
 }

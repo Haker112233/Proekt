@@ -14,6 +14,7 @@ struct PhoneAuthView: View {
     @State private var secondsLeft = 0
     @State private var timer: Timer?
     @State private var showRules = false
+    @State private var showDiagnostics = false
 
     private enum Step { case phone, code }
 
@@ -30,6 +31,13 @@ struct PhoneAuthView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.background.ignoresSafeArea())
         .sheet(isPresented: $showRules) { RulesSheet() }
+        .sheet(isPresented: $showDiagnostics) {
+            NavigationStack {
+                AdminDiagnosticsView()
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { Text("Диагностика входа").font(Theme.Font.captionBold) } }
+            }
+            .preferredColorScheme(.dark)
+        }
         .onDisappear { timer?.invalidate() }
     }
 
@@ -162,6 +170,14 @@ struct PhoneAuthView: View {
                 Button("Правила") { showRules = true }
                 Button("Конфиденциальность") { showRules = true }
             }
+            Button {
+                showDiagnostics = true
+            } label: {
+                Text("Не получается войти?")
+                    .font(Theme.Font.caption2)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
+            .padding(.top, Theme.Spacing.xs)
             .font(Theme.Font.captionBold)
             .foregroundStyle(Theme.Color.accentSoft)
         }

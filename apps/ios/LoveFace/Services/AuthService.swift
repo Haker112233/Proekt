@@ -19,6 +19,11 @@ final class AuthService {
 
     static let shared = AuthService()
 
+    /// Подтверждённый номер — состояние в памяти, его видит SwiftUI.
+    /// (Раньше телефон читался только из Keychain, поэтому после ввода кода
+    /// экран не обновлялся и приложение «возвращало» на вход — это и ломало вход.)
+    private(set) var verifiedPhone: String?
+
     let codeLifetime: TimeInterval = 300
     let resendCooldown: TimeInterval = 60
     let maxAttempts = 5
@@ -29,15 +34,22 @@ final class AuthService {
     /// Код для показа на экране, когда шлюз недоступен (dev-режим без сервера).
     var fallbackCode: String?
 
-    private init() {}
-
-    var isPhoneVerified: Bool {
-        guard let phone = SecureStore.get(SecureStore.verifiedPhone), !phone.isEmpty else { return false }
-        return LocalStore.shared.profile != nil
+    private init() {
+        let stored = SecureStore.get(SecureStore.verifiedPhone)
+        verifiedPhone = (stored?.isEmpty == false) ? stored : nil
     }
 
-    func markVerified(_ phone: String) { SecureStore.set(phone, for: SecureStore.verifiedPhone) }
-    func clearVerification() { SecureStore.remove(SecureStore.verifiedPhone) }
+    var isPhoneVerified: Bool { verifiedPhone != nil }
+
+    func markVerified(_ phone: String) {
+        verifiedPhone = phone
+        SecureStore.set(phone, for: SecureStore.verifiedPhone)
+    }
+
+    func clearVerification() {
+        verifiedPhone = nil
+        SecureStore.remove(SecureStore.verifiedPhone)
+    }
 
     var canResendIn: Int {
         guard let pending else { return 0 }
@@ -127,17 +139,53 @@ enum AuthError: LocalizedError {
 }
 
 enum PhoneValidator {
-    /// Приводит любой ввод к виду +7XXXXXXXXXX (или +<код><номер>).
+    /// Код страны → длина национального номера. Нужно, чтобы не «додумывать»
+    /// российский код за человека из Германии (дефолт 10 цифр у них тоже бывает).
+    static let countries: [(code: String, length: Int, title: String)] = [
+        ("7", 10, "Россия / Казахстан"),
+        ("375", 9, "Беларусь"),
+        ("380", 9, "Украина"),
+        ("49", 10, "Германия"),
+        ("972", 9, "Израиль"),
+        ("995", 9, "Грузия"),
+        ("374", 8, "Армения"),
+        ("994", 9, "Азербайджан"),
+        ("373", 8, "Молдова"),
+        ("1", 10, "США / Канада"),
+        ("44", 10, "Великобритания"),
+        ("90", 10, "Турция"),
+        ("971", 9, "ОАЭ"),
+        ("998", 9, "Узбекистан")
+    ]
+
+    /// Приводит ввод к E.164: +<код><номер>. 10 цифр без кода = Россия.
     static func normalize(_ raw: String) -> String {
         var digits = raw.filter(\.isNumber)
-        if digits.count == 11, digits.hasPrefix("8") { digits = "7" + digits.dropFirst() }
-        if digits.count == 10 { digits = "7" + digits }
+        if digits.hasPrefix("00") { digits = String(digits.dropFirst(2)) }
+        if digits.count == 11, digits.hasPrefix("8") {
+            return "+7" + digits.dropFirst()
+        }
+        if digits.count == 10 {
+            return "+7" + digits
+        }
+        for country in countries {
+            if digits.hasPrefix(country.code), digits.count == country.code.count + country.length {
+                return "+" + digits
+            }
+        }
         return "+" + digits
     }
 
     static func isValid(_ raw: String) -> Bool {
-        let digits = raw.filter(\.isNumber)
-        return digits.count >= 10 && digits.count <= 15
+        let phone = normalize(raw)
+        let digits = phone.filter(\.isNumber)
+        for country in countries {
+            if digits.hasPrefix(country.code), digits.count == country.code.count + country.length {
+                return true
+            }
+        }
+        // Любой другой зарубежный номер: международный формат 11–15 цифр.
+        return digits.count >= 11 && digits.count <= 15
     }
 
     /// Красивый вывод: +7 999 123-45-67
