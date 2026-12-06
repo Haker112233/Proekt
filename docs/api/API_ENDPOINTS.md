@@ -133,3 +133,13 @@
 - Клиент → сервер: `message.send` (с `clientMessageId`), `chat.typing`, `chat.recording`, `call.incoming/accept/decline/end` (сигналинг звонка), `presence.ping`.
 - Сервер → клиент: `message.created`, `message.updated`, `message.deleted`, `message.read`, `chat.typing`, `chat.recording`, `user.presence`, `like.created`, `match.created`, `call.incoming`, `call.status`, `notification.created`.
 - Правила: проверка членства в чате при подписке, защита от дублей по idempotency-ключам, resync истории REST после reconnect, presence в Redis.
+
+## Удаление аккаунта (Этап 15)
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| POST | `/api/v1/account/deletion-request` | запросить удаление (30 дней на восстановление) |
+| GET | `/api/v1/account/deletion-request` | статус запроса |
+| DELETE | `/api/v1/account/deletion-request` | восстановить в пределах срока |
+
+Детали: `docs/api/ACCOUNT_DELETION_API.md`.

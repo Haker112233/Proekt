@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
+import { AccountDeletionController } from './account-deletion.controller';
+import { AccountDeletionService } from './account-deletion.service';
 
 /**
- * Граница модуля UsersModule (Этап 2 — каркас).
- * Реализация: Этап 3/15 по плану (docs/planning/DEVELOPMENT_PLAN.md).
- * Пустой модуль НЕ является готовой функциональностью.
+ * Модуль пользователя: удаление аккаунта с окном восстановления (страховка прав субъекта ПДн
+ * и требование App Store об удалении аккаунта из приложения).
  */
-@Module({})
+@Module({
+  controllers: [AccountDeletionController],
+  providers: [AccountDeletionService],
+  exports: [AccountDeletionService],
+})
 export class UsersModule {}
