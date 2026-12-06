@@ -39,6 +39,7 @@ enum Theme {
     enum Font {
         static let largeTitle = SwiftUI.Font.system(size: 32, weight: .bold, design: .rounded)
         static let title = SwiftUI.Font.system(size: 24, weight: .semibold, design: .rounded)
+        static let title2 = SwiftUI.Font.system(size: 20, weight: .semibold, design: .rounded)
         static let headline = SwiftUI.Font.system(size: 18, weight: .semibold)
         static let body = SwiftUI.Font.system(size: 15, weight: .regular)
         static let caption = SwiftUI.Font.system(size: 13, weight: .regular)

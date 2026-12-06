@@ -55,6 +55,11 @@ struct SettingsView: View {
 
                 Section("Аккаунт") {
                     Button(role: .destructive) { session.logout() } label: { Text("Выйти") }
+                    NavigationLink {
+                        AccountDeletionView().environmentObject(session)
+                    } label: {
+                        Text("Удалить аккаунт").foregroundStyle(Theme.Color.danger)
+                    }
                 }
                 .listRowBackground(Theme.Color.surface)
             }

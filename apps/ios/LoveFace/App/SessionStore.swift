@@ -74,7 +74,8 @@ final class SessionStore: ObservableObject {
         logoutLocal()
     }
 
-    private func logoutLocal() {
+    /// Локальный выход (после удаления аккаунта сервер уже отозвал сессии).
+    func logoutLocal() {
         TokenStore.shared.clear()
         realtime.stop()
         myProfile = nil
