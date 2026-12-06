@@ -521,6 +521,8 @@ model Profile {
 
   viewsMade         ProfileView[] @relation("Viewer")
   viewsReceived     ProfileView[] @relation("Viewed")
+  skipsMade         DiscoverySkip[] @relation("SkipOwner")
+  skipsReceived     DiscoverySkip[] @relation("SkipTarget")
   likesSent         Like[] @relation("LikeFrom")
   likesReceived     Like[] @relation("LikeTo")
   introSent         IntroMessage[] @relation("IntroFrom")
@@ -691,6 +693,21 @@ model ProfilePreferenceInterest {
 }
 
 // ───────────────────────── Activity: views, likes, intro, matches ─────────────────────────
+
+/// Явный пропуск анкеты в ленте знакомств. Отдельная сущность, чтобы не смешивать
+/// «просмотрено» (Impressions/Views) и «пропущено свайпом»; кнопка возврата — до 7 дней.
+model DiscoverySkip {
+  id              String   @id @default(uuid()) @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  profileId       String   @db.Uuid
+  profile         Profile  @relation("SkipOwner", fields: [profileId], references: [id], onDelete: Cascade)
+  targetProfileId String   @db.Uuid
+  target          Profile  @relation("SkipTarget", fields: [targetProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, targetProfileId])
+  @@index([profileId, createdAt(sort: Desc)])
+  @@map("discovery_skips")
+}
 
 model ProfileView {
   id              String            @id @default(uuid()) @db.Uuid
