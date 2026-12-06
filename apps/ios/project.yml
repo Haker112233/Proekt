@@ -45,6 +45,7 @@ targets:
         NSLocationWhenInUseUsageDescription: "Геолокация используется только для подбора анкет поблизости; точные координаты другим не видны."
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
     scheme:
       testTargets:
         - LoveFaceTests

@@ -40,7 +40,7 @@ struct ProfileView: View {
 
     private var header: some View {
         HStack(spacing: Theme.Spacing.md) {
-            AvatarView(photoId: session.myProfile?.mainPhotoId, name: session.myProfile?.displayName ?? "?", size: 72)
+            AuthorizedAvatar(photoId: session.myProfile?.mainPhotoId, name: session.myProfile?.displayName ?? "?", size: 72)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(session.myProfile?.displayName ?? "Анкета не заполнена")
                     .font(Theme.Font.title)
@@ -90,7 +90,7 @@ struct ProfileView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.xs), count: 3), spacing: Theme.Spacing.xs) {
                 ForEach(model.photos) { photo in
                     ZStack(alignment: .topTrailing) {
-                        AvatarView(photoId: photo.id, name: "фото", size: 96)
+                        AuthorizedAvatar(photoId: photo.id, name: "фото", size: 96)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
                             .onTapGesture { Task { await model.makeMain(photo) } }
                         if photo.moderationStatus == "PENDING" {

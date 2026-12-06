@@ -2,9 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- Push: без Apple Developer и ключей APNs entitlement остаётся выключенным,
-       чтобы сборка не падала на подписи. Включается после получения доступов (Q10). -->
-  <key>aps-environment</key>
-  <string>development</string>
+  <!-- Push (aps-environment) намеренно выключен: без профиля Apple Developer
+       entitlement ломает установку на iPhone (AltStore/Sideloadly).
+       Включать после получения Apple Developer (Q10). -->
 </dict>
 </plist>

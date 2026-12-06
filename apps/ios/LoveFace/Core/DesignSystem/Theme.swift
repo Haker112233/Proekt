@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Дизайн-система: тёмный премиальный минимализм, сетка 4pt, палитра ТЗ.
 /// Все отступы кратны 4. Контент — без декоративного шума, высокий контраст текста.
@@ -185,4 +186,55 @@ enum MediaURL {
     static func photo(_ id: String) -> URL? {
         URL(string: APIClient.defaultBaseURL.absoluteString + "/api/v1/media/photo/\(id)")
     }
+}
+
+/// Аватар, который грузит фото с токеном (медиа на backend закрыты авторизацией).
+/// Раньше здесь был AsyncImage без заголовка — на устройстве аватарки не появлялись.
+struct AuthorizedAvatar: View {
+    let photoId: String?
+    let name: String
+    var size: CGFloat = 48
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.Color.surfaceElevated)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(initial)
+                    .font(.system(size: size * 0.4, weight: .semibold))
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .task(id: photoId) { await load() }
+        .accessibilityLabel("Фото \(name)")
+    }
+
+    private func load() async {
+        guard let photoId, let url = MediaURL.photo(photoId) else { image = nil; return }
+        if let cached = ImageCache.shared.get(url) { image = cached; return }
+        guard let token = TokenStore.shared.accessToken else { return }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.cachePolicy = .returnCacheDataElseLoad
+        if let (data, resp) = try? await URLSession.shared.data(for: req),
+           let http = resp as? HTTPURLResponse, http.statusCode < 400,
+           let ui = UIImage(data: data) {
+            ImageCache.shared.put(url, ui)
+            image = ui
+        }
+    }
+
+    private var initial: String { String(name.prefix(1)).uppercased() }
+}
+
+/// Небольшой кэш картинок, чтобы аватары не перезагружались на каждый экран.
+final class ImageCache {
+    static let shared = ImageCache()
+    private let cache = NSCache<NSURL, UIImage>()
+    func get(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
+    func put(_ url: URL, _ image: UIImage) { cache.setObject(image, forKey: url as NSURL) }
 }

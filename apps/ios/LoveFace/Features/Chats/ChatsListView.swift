@@ -51,7 +51,7 @@ struct ChatRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
             ZStack(alignment: .bottomTrailing) {
-                AvatarView(photoId: chat.peer.mainPhotoId, name: chat.peer.displayName, size: 52)
+                AuthorizedAvatar(photoId: chat.peer.mainPhotoId, name: chat.peer.displayName, size: 52)
                 if chat.peer.isOnline {
                     Circle().fill(Theme.Color.success).frame(width: 12, height: 12).overlay(Circle().stroke(Theme.Color.surface, lineWidth: 2))
                 }

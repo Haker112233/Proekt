@@ -1,18 +1,16 @@
 name: iOS build
 
-# Собирает LoveFace.app и неподписанный LoveFace.ipa на macOS-раннере GitHub.
+# Собирает LoveFace.app и LoveFace.ipa на macOS-раннере GitHub, без Мака у разработчика.
 #
-# ВАЖНО про macOS-раннеры: они тарифицируются (10-кратный множитель) и недоступны,
-# пока у владельца аккаунта не добавлены платёжные данные / не выбрана платная
-# минута в настройках биллинга. Без этого запуск отменяется сразу, ещё до шагов.
-# Проверить/включить: https://github.com/settings/billing  и
-# Settings → Actions → General → Billing.
+# Как это работает:
+#   1. xcodegen генерирует LoveFace.xcodeproj из project.yml;
+#   2. сборка под симулятор — быстрая проверка, что код компилируется;
+#   3. сборка под устройство с ad-hoc подписью (CODE_SIGN_IDENTITY="-"): это то, что
+#      нужно AltStore / Sideloadly — они переподписывают .ipa под ваш Apple ID;
+#   4. .ipa публикуется в Releases репозитория, откуда скачивается прямо на iPhone.
 #
-# Неподписанный .ipa ставится на iPhone через AltStore/Sideloadly (нужен ваш Apple ID —
-# подпись привязана к устройству и заранее не генерируется).
-#
-# Для подписанной сборки добавьте секреты (Settings → Secrets and variables → Actions):
-#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID, APP_IDENTIFIER.
+# ВАЖНО: macos-14 больше не поддерживается GitHub («configuration not supported»),
+# используем macos-latest. Стандартные macOS-раннеры бесплатны в публичных репозиториях.
 
 on:
   push:
@@ -20,9 +18,12 @@ on:
     paths: ["apps/ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -40,75 +41,56 @@ jobs:
       - name: Build for simulator (проверка компиляции)
         working-directory: apps/ios
         run: |
+          set -o pipefail
           xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
             -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             -derivedDataPath build-sim \
-            build
+            build | tail -n 60
 
-      - name: Build for device (unsigned)
+      - name: Build for device (ad-hoc, ставится через AltStore/Sideloadly)
         working-directory: apps/ios
         run: |
+          set -o pipefail
           xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
             -configuration Release -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO PROVISIONING_PROFILE_SPECIFIER="" \
             -derivedDataPath build-device \
-            build
+            build | tail -n 60
 
-      - name: Package unsigned IPA (для AltStore / Sideloadly)
+      - name: Package IPA
         working-directory: apps/ios
         run: |
           set -euo pipefail
-          APP="build-device/Build/Products/Release-iphoneos/LoveFace.app"
-          if [ ! -d "$APP" ]; then
-            APP=$(find build-device -name "LoveFace.app" -type d | head -n 1)
-          fi
+          APP=$(find build-device -name "LoveFace.app" -type d -not -path "*/__MACOSX/*" | head -n 1)
+          if [ -z "${APP:-}" ]; then echo "LoveFace.app не найден"; exit 1; fi
           echo "App bundle: $APP"
-          mkdir -p build/Payload
+          rm -rf build && mkdir -p build/Payload
           cp -R "$APP" build/Payload/
-          cd build && zip -qry LoveFace-unsigned.ipa Payload
-          ls -lh LoveFace-unsigned.ipa
+          # Чистим отладочные символы/подписи, которые мешают переподписи на устройстве.
+          rm -rf build/Payload/LoveFace.app/_CodeSignature || true
+          cd build && zip -qry LoveFace.ipa Payload
+          ls -lh LoveFace.ipa
+          echo "SHA256: $(shasum -a 256 LoveFace.ipa | cut -d' ' -f1)"
 
-      - name: Signed build (только если заданы секреты App Store Connect)
-        working-directory: apps/ios
-        continue-on-error: true
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_IDENTIFIER: ${{ secrets.APP_IDENTIFIER }}
-        run: |
-          set -euo pipefail
-          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ]; then
-            echo "Секреты App Store Connect не заданы — шаг пропущен (норма)."
-            exit 0
-          fi
-          mkdir -p ~/.appstoreconnect/private_keys
-          printf '%s' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
-          KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
-          xcodebuild -project LoveFace.xcodeproj -scheme LoveFace \
-            -configuration Release -sdk iphoneos -archivePath build/LoveFace.xcarchive \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            PRODUCT_BUNDLE_IDENTIFIER="$APP_IDENTIFIER" \
-            archive
-          xcodebuild -exportArchive -archivePath build/LoveFace.xcarchive \
-            -exportPath build/signed -exportOptionsPlist ExportOptions.plist \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-
-      - name: Upload artifacts
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: loveface-ios
-          path: |
-            apps/ios/build/LoveFace-unsigned.ipa
-            apps/ios/build/signed/*.ipa
-          if-no-files-found: warn
+          path: apps/ios/build/LoveFace.ipa
+          if-no-files-found: error
+
+      - name: Publish to Releases (скачивание прямо на iPhone)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="ios-latest"
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create "$TAG" apps/ios/build/LoveFace.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "LoveFace для iPhone (последняя сборка)" \
+            --notes "Установка: скачайте LoveFace.ipa на iPhone и откройте в AltStore или Sideloadly. Приложение подписано ad-hoc — на устройстве его переподпишет ваш Apple ID (бесплатно, срок 7 дней). В приложении на экране входа укажите адрес сервера и нажмите «Проверить»."
+        continue-on-error: true

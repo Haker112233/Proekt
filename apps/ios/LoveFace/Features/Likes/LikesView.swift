@@ -41,7 +41,7 @@ struct LikesView: View {
             List {
                 ForEach(model.items) { item in
                     HStack(spacing: Theme.Spacing.md) {
-                        AvatarView(photoId: item.mainPhotoId, name: item.displayName ?? "?", size: 56)
+                        AuthorizedAvatar(photoId: item.mainPhotoId, name: item.displayName ?? "?", size: 56)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
                                 Text(item.displayName ?? "Профиль").font(Theme.Font.headline)

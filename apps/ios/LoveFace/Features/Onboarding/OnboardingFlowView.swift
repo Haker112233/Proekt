@@ -34,6 +34,9 @@ struct OnboardingFlowView: View {
                 SocialLoginRow()
                     .padding(.top, Theme.Spacing.sm)
 
+                ServerSection()
+                    .padding(.top, Theme.Spacing.sm)
+
                 Text("Продолжая, вы принимаете правила и политику конфиденциальности и подтверждаете, что вам 18+.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
@@ -41,6 +44,90 @@ struct OnboardingFlowView: View {
             .padding(Theme.Spacing.lg)
         }
         .background(Theme.Color.background.ignoresSafeArea())
+    }
+}
+
+/// Выбор сервера прямо в приложении: сборка ставится на iPhone без Xcode,
+/// поэтому адрес API (туннель) можно ввести и проверить здесь же.
+private struct ServerSection: View {
+    @EnvironmentObject var session: SessionStore
+    @State private var field = ServerConfig.current.absoluteString
+    @State private var status: String?
+    @State private var ok = false
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text("Сервер")
+                .font(Theme.Font.captionBold)
+                .foregroundStyle(Theme.Color.textSecondary)
+            HStack(spacing: Theme.Spacing.xs) {
+                TextField("https://адрес-сервера", text: $field)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .font(Theme.Font.caption)
+                    .padding(Theme.Spacing.sm)
+                    .background(Theme.Color.surface, in: RoundedRectangle(cornerRadius: 10))
+                Button("Проверить") { Task { await check() } }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .frame(width: 120)
+                    .disabled(busy)
+            }
+            if let status {
+                Text(status)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(ok ? Theme.Color.success : Theme.Color.warning)
+            }
+            Button("Войти в демо-аккаунт") { Task { await demoLogin() } }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(busy)
+            Text("Демо: demo@loveface.test / DemoPass123! — анкеты и чаты уже заполнены.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+        }
+    }
+
+    private func apply() -> Bool {
+        guard let url = ServerConfig.normalize(field) else {
+            status = "Некорректный адрес сервера"; ok = false; return false
+        }
+        ServerConfig.set(url.absoluteString)
+        field = url.absoluteString
+        return true
+    }
+
+    private func check() async {
+        guard apply() else { return }
+        busy = true; status = nil
+        do {
+            struct Health: Decodable { let status: String }
+            let h: Health = try await APIClient.shared.getPublic("/health")
+            status = "Сервер отвечает: \(h.status)"; ok = true
+        } catch {
+            status = (error as? LocalizedError)?.errorDescription ?? "Сервер не отвечает"
+            ok = false
+        }
+        busy = false
+    }
+
+    private func demoLogin() async {
+        guard apply() else { return }
+        busy = true; status = "Подключаюсь…"
+        do {
+            struct Result: Decodable { let tokens: TokenPair }
+            let r: Result = try await APIClient.shared.postPublic(
+                "/auth/login/email",
+                body: [ "email": "demo@loveface.test", "password": "DemoPass123!" ])
+            TokenStore.shared.save(access: r.tokens.accessToken, refresh: r.tokens.refreshToken)
+            let me = try? await APIClient.shared.get("/profiles/me") as MyProfile
+            status = "Готово"; ok = true
+            await session.didAuthenticate(tokens: r.tokens, profile: me?.profile)
+        } catch {
+            status = (error as? LocalizedError)?.errorDescription ?? "Не удалось войти в демо"
+            ok = false
+        }
+        busy = false
     }
 }
 

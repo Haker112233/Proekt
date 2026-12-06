@@ -71,7 +71,7 @@ final class APIClient {
     private let refreshLock = NSLock()
     private var refreshTask: Task<Void, Error>?
 
-    init(baseURL: URL = APIClient.defaultBaseURL, session: URLSession = .shared, tokenStore: TokenStore = .shared) {
+    init(baseURL: URL = ServerConfig.current, session: URLSession = .shared, tokenStore: TokenStore = .shared) {
         self.baseURL = baseURL
         self.session = session
         self.tokenStore = tokenStore
@@ -80,12 +80,9 @@ final class APIClient {
         self.encoder = JSONEncoder()
     }
 
-    static var defaultBaseURL: URL {
-        if let raw = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String, let url = URL(string: raw) {
-            return url
-        }
-        return URL(string: "http://localhost:3000")!
-    }
+    /// Действующий адрес сервера (пользователь может поменять его на экране входа,
+    /// см. ServerConfig) — чтобы сборка без Xcode работала с любым туннелем.
+    static var defaultBaseURL: URL { ServerConfig.current }
 
     // MARK: Публичный интерфейс
 
@@ -109,6 +106,11 @@ final class APIClient {
 
     func delete<T: Decodable>(_ path: String) async throws -> T {
         try await request(method: "DELETE", path: path, query: [:], body: nil, authorized: true)
+    }
+
+    /// Публичный GET без токена (health-check сервера на экране входа).
+    func getPublic<T: Decodable>(_ path: String) async throws -> T {
+        try await request(method: "GET", path: path, query: [:], body: nil, authorized: false)
     }
 
     /// Публичные (без токена) вызовы: login, регистрация, каталоги.
@@ -202,6 +204,7 @@ final class APIClient {
 
     private func buildURL(path: String, query: [String: String]) throws -> URL {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1" + path), resolvingAgainstBaseURL: false)
+        comps?.path = comps?.path.replacingOccurrences(of: "//", with: "/")
         if !query.isEmpty {
             comps?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
