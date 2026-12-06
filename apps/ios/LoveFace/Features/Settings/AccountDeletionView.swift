@@ -13,6 +13,7 @@ struct AccountDeletionView: View {
     @State private var errorText: String?
     @State private var requested = false
     @State private var deadline: Date?
+    @State private var recoveryToken: String?
 
     private let confirmationWord = "УДАЛИТЬ"
 
@@ -119,16 +120,24 @@ struct AccountDeletionView: View {
                 Text("Восстановление возможно до \(deadline.formatted(date: .long, time: .omitted)).")
                     .foregroundStyle(Theme.Color.textSecondary)
             }
-            Text("После выхода вы больше не сможете войти в этот аккаунт.")
+            Text("Передумали? Восстановите сейчас — без ввода пароля, по защищённому токену.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
-            Button("Понятно") {
-                session.logoutLocal()
-                dismiss()
+
+            Button("Восстановить аккаунт") {
+                Task { await restoreNow() }
             }
             .buttonStyle(.borderedProminent)
             .tint(Theme.Color.accent)
             .frame(maxWidth: .infinity, minHeight: 48)
+            .disabled(isSubmitting || recoveryToken == nil)
+
+            Button("Выйти из приложения") {
+                session.logoutLocal()
+                dismiss()
+            }
+            .foregroundStyle(Theme.Color.textSecondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 
@@ -149,6 +158,31 @@ struct AccountDeletionView: View {
         let status: String
         let restoreDeadlineAt: String
         let graceDays: Int
+        let recoveryToken: String?
+    }
+
+    private struct RecoverResult: Decodable { let restored: Bool }
+    private struct RecoverBody: Encodable { let token: String }
+
+    /// Публичный маршрут: сессии уже отозваны, восстановление идёт по recoveryToken.
+    private func restoreNow() async {
+        guard let recoveryToken else { return }
+        isSubmitting = true
+        errorText = nil
+        defer { isSubmitting = false }
+        do {
+            let result: RecoverResult = try await APIClient.shared.postPublic(
+                "/account/deletion-request/recover",
+                body: RecoverBody(token: recoveryToken)
+            )
+            if result.restored {
+                // Сессии отозваны — просим войти заново.
+                session.logoutLocal()
+                dismiss()
+            }
+        } catch {
+            errorText = "Не удалось восстановить. Войдите по e-mail и паролю — аккаунт ещё можно вернуть."
+        }
     }
 
     private func requestDeletion() async {
@@ -164,6 +198,7 @@ struct AccountDeletionView: View {
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             deadline = iso.date(from: result.restoreDeadlineAt)
                 ?? ISO8601DateFormatter().date(from: result.restoreDeadlineAt)
+            recoveryToken = result.recoveryToken
             requested = true
         } catch let APIError.server(code, message, _) where code == "RATE_LIMITED" {
             errorText = message

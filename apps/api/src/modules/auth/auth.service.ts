@@ -267,6 +267,13 @@ export class AuthService {
     if (user.status === AccountStatus.DELETED) {
       throw unauthorized('Аккаунт удалён', ErrorCodes.ACCOUNT_BLOCKED);
     }
+    // Запрошено удаление: доступ закрыт немедленно; восстановление — публичными маршрутами.
+    if (user.status === AccountStatus.PENDING_DELETION) {
+      throw unauthorized(
+        'Аккаунт в процессе удаления. Восстановить: POST /account/deletion-request/recover',
+        ErrorCodes.ACCOUNT_PENDING_DELETION,
+      );
+    }
   }
 
   private async result(user: User, ctx?: SessionContext): Promise<AuthResult> {

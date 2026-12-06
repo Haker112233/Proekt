@@ -159,7 +159,11 @@ export class TokenService {
     if (session.expiresAt < new Date()) {
       throw unauthorized('Срок действия refresh-токена истёк', ErrorCodes.TOKEN_EXPIRED);
     }
-    if (session.user.status === AccountStatus.BLOCKED || session.user.status === AccountStatus.DELETED) {
+    if (
+      session.user.status === AccountStatus.BLOCKED ||
+      session.user.status === AccountStatus.DELETED ||
+      session.user.status === AccountStatus.PENDING_DELETION
+    ) {
       throw unauthorized('Аккаунт недоступен', ErrorCodes.ACCOUNT_BLOCKED);
     }
 

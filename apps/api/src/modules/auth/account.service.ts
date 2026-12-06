@@ -225,6 +225,12 @@ export class AccountService {
     if (user.status === AccountStatus.DELETED) {
       throw unauthorized('Аккаунт удалён', ErrorCodes.ACCOUNT_BLOCKED);
     }
+    if (user.status === AccountStatus.PENDING_DELETION) {
+      throw unauthorized(
+        'Аккаунт в процессе удаления. Восстановить: POST /account/deletion-request/recover',
+        ErrorCodes.ACCOUNT_PENDING_DELETION,
+      );
+    }
   }
 
   /** Обновление даты рождения допускается ровно один раз, пока она не задана. */
