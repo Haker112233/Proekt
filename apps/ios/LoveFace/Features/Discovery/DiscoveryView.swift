@@ -13,6 +13,7 @@ struct DiscoveryView: View {
     @State private var showMatch = false
     @State private var showOnboarding = false
     @State private var refreshID = UUID()
+    @State private var outreachPerson: Person?
 
     private var store: LocalStore { .shared }
 
@@ -77,6 +78,16 @@ struct DiscoveryView: View {
             .onAppear(perform: reload)
             .onChange(of: session.profile?.isCompleteForFeed) { _, _ in reload() }
             .sheet(isPresented: $showFilters) { FeedFiltersSheet(onApply: reload) }
+            .sheet(item: $outreachPerson) { person in
+                OutreachSheet(person: person) { text in
+                    if store.sendOutreach(text, to: person) {
+                        session.refreshCounts()
+                        session.showToast("Сообщение отправлено — чат откроется после ответа")
+                        cards = store.feed
+                    }
+                    outreachPerson = nil
+                }
+            }
             .sheet(isPresented: $showOnboarding) {
                 if let profile = session.profile {
                     OnboardingFlowView(profile: profile)
@@ -158,38 +169,52 @@ struct DiscoveryView: View {
 
     // MARK: Кнопки
 
+    /// Кнопки как в ВК: крестик слева, «Написать» по центру, сердце справа.
     private var bottomActions: some View {
         VStack {
             Spacer()
-            HStack(spacing: Theme.Spacing.lg) {
-                actionButton(.skip)
-                actionButton(.superLike)
-                actionButton(.like)
+            HStack(spacing: Theme.Spacing.md) {
+                circleButton(symbol: "xmark", color: Theme.Color.skip, size: 26) {
+                    swipe(.skip)
+                }
+                .accessibilityLabel("Пропустить")
+
+                Button {
+                    if let person = cards.first {
+                        outreachPerson = person
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bubble.left.fill").font(.system(size: 15))
+                        Text("Написать").font(Theme.Font.bodyStrong)
+                    }
+                    .foregroundStyle(Theme.Color.textPrimary)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .frame(height: 52)
+                    .background(Capsule().fill(Theme.Color.surfaceElevated))
+                    .overlay(Capsule().stroke(Theme.Color.border, lineWidth: 1))
+                }
+                .accessibilityLabel("Написать первым")
+
+                circleButton(symbol: "heart.fill", color: Theme.Color.accent, size: 26) {
+                    swipe(.like)
+                }
+                .accessibilityLabel("Нравится")
             }
             .padding(.bottom, Theme.Spacing.md)
         }
     }
 
-    private func actionButton(_ decision: LikeDecision) -> some View {
-        let config: (symbol: String, color: Color, size: CGFloat) = {
-            switch decision {
-            case .skip: return ("xmark", Theme.Color.skip, 28)
-            case .like: return ("heart.fill", Theme.Color.accent, 30)
-            case .superLike: return ("star.fill", Theme.Color.star, 22)
-            }
-        }()
-        return Button {
-            swipe(decision)
-        } label: {
-            Image(systemName: config.symbol)
-                .font(.system(size: config.size, weight: .bold))
-                .foregroundStyle(config.color)
-                .frame(width: decision == .superLike ? 52 : 64, height: decision == .superLike ? 52 : 64)
+    private func circleButton(symbol: String, color: Color, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(color)
+                .frame(width: 56, height: 56)
                 .background(Circle().fill(Theme.Color.surfaceElevated))
                 .overlay(Circle().stroke(Theme.Color.border, lineWidth: 1))
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
         }
-        .accessibilityLabel(decision == .skip ? "Пропустить" : decision == .like ? "Нравится" : "Суперлайк")
     }
 
     // MARK: Действия
@@ -653,5 +678,88 @@ struct FeedFiltersSheet: View {
 extension Collection {
     subscript(safe index: Index) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+/// «Написать первым»: одно сообщение человеку, с которым нет мэтча.
+/// Если ответит взаимностью — откроется чат.
+struct OutreachSheet: View {
+    let person: Person
+    var onSend: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    private var suggestions: [String] {
+        var items: [String] = []
+        if let interest = person.interests.first {
+            items.append("Привет! Тоже люблю «\(interest.title)» — расскажи, что тебе нравится больше всего?")
+        }
+        items.append("Привет, \(person.displayName)! Как проходит день?")
+        if !person.city.isEmpty {
+            items.append("Ты из \(person.city)? Я тоже рядом.")
+        }
+        return items
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    AvatarView(photoID: person.mainPhotoID, name: person.displayName, size: 48)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(person.displayName), \(person.age)").font(Theme.Font.headline)
+                        Text("Одно сообщение. Чат откроется, если ответит взаимностью.")
+                            .font(Theme.Font.caption2)
+                            .foregroundStyle(Theme.Color.textSecondary)
+                    }
+                }
+
+                TextField("Напишите сообщение…", text: $text, axis: .vertical)
+                    .lineLimit(3...6)
+                    .font(Theme.Font.body)
+                    .padding(Theme.Spacing.md)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surfaceElevated))
+                    .onChange(of: text) { _, value in
+                        if value.count > 300 { text = String(value.prefix(300)) }
+                    }
+
+                SectionTitle(text: "Подсказки")
+                VStack(spacing: Theme.Spacing.xs) {
+                    ForEach(suggestions, id: \.self) { item in
+                        Button {
+                            text = item
+                        } label: {
+                            Text(item)
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Color.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(Theme.Spacing.sm)
+                                .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Color.surface))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Spacer()
+
+                Button("Отправить") {
+                    onSend(text)
+                    dismiss()
+                }
+                .buttonStyle(CompactPrimaryButtonStyle(enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(Theme.Spacing.lg)
+            .background(Theme.Color.background.ignoresSafeArea())
+            .navigationTitle("Написать первым")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Закрыть") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }

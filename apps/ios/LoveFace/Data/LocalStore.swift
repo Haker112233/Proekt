@@ -185,6 +185,66 @@ final class LocalStore {
         autoReply(in: index)
     }
 
+    /// Первое сообщение человеку, с которым ещё нет мэтча.
+    /// Даётся одна попытка: дальнейшие сообщения — только после ответа.
+    @discardableResult
+    func sendOutreach(_ text: String, to person: Person) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        // Уже писали — повторно нельзя.
+        if chats.contains(where: { $0.person.id == person.id }) { return false }
+        var chat = Chat(
+            id: UUID().uuidString,
+            person: person,
+            messages: [],
+            unreadCount: 0,
+            isMuted: false,
+            createdAt: Date()
+        )
+        chat.isAwaitingReply = true
+        chat.messages.append(ChatMessage(
+            id: UUID().uuidString,
+            chatID: chat.id,
+            senderID: "me",
+            text: trimmed,
+            createdAt: Date(),
+            isRead: true
+        ))
+        chats.insert(chat, at: 0)
+        write(chats, to: "chats")
+        // Анкета «просмотрена»: не возвращается в ленту, пока человек не ответит.
+        decisions[person.id] = .like
+        write(decisions, to: "decisions")
+
+        // Ответ собеседника. С сервером это придёт сокетом, сейчас — через паузу,
+        // чтобы фишка «одно сообщение до ответа» работала и без сервера.
+        let replies = SampleData.replies[person.id] ?? ["Привет! Рад(а), что написал(а) 🙂"]
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let index = self.chats.firstIndex(where: { $0.id == chat.id }) else { return }
+            self.chats[index].isAwaitingReply = false
+            self.chats[index].messages.append(ChatMessage(
+                id: UUID().uuidString,
+                chatID: chat.id,
+                senderID: person.id,
+                text: replies.randomElement() ?? "",
+                createdAt: Date(),
+                isRead: false
+            ))
+            self.chats[index].unreadCount += 1
+            self.write(self.chats, to: "chats")
+        }
+        return true
+    }
+
+    /// Ответил ли человек на первое сообщение: тогда чат открывается.
+    func unlockIfReplied(personID: String) {
+        guard let index = chats.firstIndex(where: { $0.person.id == personID }),
+              chats[index].isAwaitingReply else { return }
+        chats[index].isAwaitingReply = false
+        write(chats, to: "chats")
+    }
+
     /// Отправка голосового сообщения или видеокружка.
     func sendMedia(_ kind: MessageKind, mediaID: String, duration: Double, in chatID: String) {
         guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }

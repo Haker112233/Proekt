@@ -209,6 +209,9 @@ struct Chat: Codable, Identifiable, Equatable {
     var unreadCount: Int
     var isMuted: Bool
     var isPinned: Bool = false
+    /// Чат «ожидает ответа»: человеку написали первым, он ещё не ответил.
+    /// Писать повторно нельзя — одна попытка, как в приложениях знакомств.
+    var isAwaitingReply: Bool = false
     var createdAt: Date
 
     var lastMessage: ChatMessage? { messages.last }

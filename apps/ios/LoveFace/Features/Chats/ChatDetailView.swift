@@ -45,7 +45,9 @@ struct ChatDetailView: View {
                         session.refreshCounts()
                     }
                 }
-                if recorder.isRecording {
+                if chat.isAwaitingReply {
+                    awaitingReplyBar(chat)
+                } else if recorder.isRecording {
                     recordingBar
                 } else {
                     composer(chat)
@@ -241,6 +243,27 @@ struct ChatDetailView: View {
         LocalStore.shared.send(text, in: chatID)
         draft = ""
         session.refreshCounts()
+    }
+
+    /// Пока человек не ответил — писать нельзя. Одна попытка, как в ВК.
+    private func awaitingReplyBar(_ chat: Chat) -> some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "hourglass")
+                    .foregroundStyle(Theme.Color.warning)
+                Text("Ждём ответа. Чат откроется, когда \(chat.person.displayName) ответит.")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Профиль") { showProfile = true }
+                    .font(Theme.Font.captionBold)
+                    .foregroundStyle(Theme.Color.accent)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.sm)
+        .background(Theme.Color.surface)
     }
 
     /// Панель записи: таймер, отмена и отправка.

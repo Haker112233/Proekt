@@ -4,7 +4,7 @@ import CryptoKit
 /// Настройки владельца приложения.
 ///
 /// Доступ к админ-панели есть только у номера владельца (+79834514458) и только
-/// после ввода полного пароля (8+ символов, буквы, цифры, спецсимволы).
+/// после ввода пароля (по умолчанию 0000, владелец может задать любой).
 /// Пароль хранится хешем SHA-256 с солью в Keychain.
 enum AdminSettings {
     private static let defaults = UserDefaults.standard
@@ -24,7 +24,8 @@ enum AdminSettings {
     // MARK: Пароль админки
 
     /// Пароль по умолчанию при первом запуске (сменить в админке).
-    static let defaultAdminPassword = "LoveFace#2026"
+    /// Пароль может быть любым: цифры, буквы, символы — ограничений нет.
+    static let defaultAdminPassword = "0000"
 
     static var hasAdminPassword: Bool {
         SecureStore.get(SecureStore.adminPIN) != nil
@@ -98,15 +99,10 @@ enum AdminPassword {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Проверка требований: 8+ символов, оба регистра, цифра, спецсимвол.
+    /// Единственное ограничение — непустой пароль. Всё остальное (цифры, буквы,
+    /// символы, длина, пробелы) разрешено: пароль задаёт владелец.
     static func validate(_ password: String) -> String? {
-        if password.count < 8 { return "Минимум 8 символов" }
-        if password.rangeOfCharacter(from: .uppercaseLetters) == nil { return "Нужна заглавная буква" }
-        if password.rangeOfCharacter(from: .lowercaseLetters) == nil { return "Нужна строчная буква" }
-        if password.rangeOfCharacter(from: .decimalDigits) == nil { return "Нужна цифра" }
-        if password.rangeOfCharacter(from: .punctuationCharacters.union(.symbols)) == nil {
-            return "Нужен символ, например # или !"
-        }
+        if password.isEmpty { return "Пароль не может быть пустым" }
         return nil
     }
 }

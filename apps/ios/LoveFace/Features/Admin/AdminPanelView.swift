@@ -61,18 +61,17 @@ struct AdminPanelView: View {
                 Text("Владелец LoveFace")
                     .font(Theme.Font.title2)
                     .foregroundStyle(Theme.Color.textPrimary)
-                Text("Номер подтверждён: \(PhoneValidator.formatted(ownerPhone))\nID разработчика: \(AdminSettings.ownerDeveloperID) — главный аккаунт")
+                Text("Номер подтверждён: \(PhoneValidator.formatted(ownerPhone))")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
                     .multilineTextAlignment(.center)
 
                 LabeledField(
                     title: "Пароль",
-                    placeholder: "Пароль администратора",
+                    placeholder: "Пароль",
                     text: $password,
                     secure: true,
-                    errorText: error,
-                    caption: "Буквы, цифры и символы. По умолчанию: \(AdminSettings.defaultAdminPassword) — смените его внутри."
+                    errorText: error
                 )
 
                 Button("Войти") { unlock() }
@@ -183,9 +182,11 @@ struct AdminSettingsView: View {
 
             Section {
                 SecureField("Новый пароль", text: $newPassword)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 Button("Сменить пароль") { changePassword() }
                     .disabled(newPassword.isEmpty)
-                Text("Требования: 8+ символов, заглавные и строчные буквы, цифра, символ. Хранится хешем в Keychain.")
+                Text("Любые символы: буквы, цифры, знаки. Хранится хешем на устройстве.")
                     .font(Theme.Font.caption2)
                     .foregroundStyle(Theme.Color.textSecondary)
             } header: {

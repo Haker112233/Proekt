@@ -143,6 +143,7 @@ struct ChatsListView: View {
     }
 
     private func preview(_ chat: Chat) -> String {
+        if chat.isAwaitingReply { return "Ждём ответа…" }
         guard let last = chat.messages.last else { return "Совпадение — напишите первым" }
         switch last.kind {
         case .voice: return "Голосовое сообщение · \(Int(last.duration ?? 0)) с"
